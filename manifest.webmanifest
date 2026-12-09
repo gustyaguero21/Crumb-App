@@ -1,0 +1,16 @@
+{
+  "name": "Crumb · Colegio San Nicolás",
+  "short_name": "Crumb",
+  "description": "Plataforma educativa del Colegio San Nicolás",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0c1830",
+  "theme_color": "#003794",
+  "icons": [
+    { "src": "assets/iconos/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/iconos/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/iconos/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
