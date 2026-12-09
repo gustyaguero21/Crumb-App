@@ -193,6 +193,35 @@ create table if not exists public.crumb_eventos (
 );
 create index if not exists crumb_eventos_clase on public.crumb_eventos (clase_id, creado_at);
 
+-- ---------------------------------------------------------------------
+--  Muro de la clase (publicaciones y respuestas)
+-- ---------------------------------------------------------------------
+alter table public.crumb_clases add column if not exists muro_modo text not null default 'todos';
+do $$ begin
+  alter table public.crumb_clases add constraint crumb_clases_muro_modo check (muro_modo in ('todos', 'comentar', 'docente'));
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.crumb_muro (
+  id uuid primary key default gen_random_uuid(),
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  autor_id uuid not null default auth.uid() references public.crumb_perfiles (id) on delete cascade,
+  texto text not null check (char_length(trim(texto)) between 1 and 4000),
+  anuncio boolean not null default false,
+  fijado boolean not null default false,
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_muro_clase on public.crumb_muro (clase_id, creado_at desc);
+
+create table if not exists public.crumb_muro_respuestas (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.crumb_muro (id) on delete cascade,
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  autor_id uuid not null default auth.uid() references public.crumb_perfiles (id) on delete cascade,
+  texto text not null check (char_length(trim(texto)) between 1 and 2000),
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_muro_resp_post on public.crumb_muro_respuestas (post_id, creado_at);
+
 -- =====================================================================
 --  Funciones auxiliares (security definer: leen sin pasar por RLS)
 -- =====================================================================
@@ -603,6 +632,37 @@ language sql stable set search_path = public, extensions as $$
   limit least(p_cantidad, 12)
 $$;
 
+-- ¿Puede publicar (o responder) en el muro de la clase?
+create or replace function public.crumb_muro_puede(p_clase uuid, p_responder boolean) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_es_docente_de(p_clase) or exists (
+    select 1 from crumb_clases c
+    where c.id = p_clase and not c.archivada and crumb_es_miembro(p_clase)
+      and (c.muro_modo = 'todos' or (p_responder and c.muro_modo = 'comentar')))
+$$;
+
+-- La respuesta queda en la misma clase que la publicación
+create or replace function public.crumb_muro_resp_antes() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  select clase_id into new.clase_id from crumb_muro where id = new.post_id;
+  return new;
+end $$;
+drop trigger if exists crumb_muro_resp_antes on public.crumb_muro_respuestas;
+create trigger crumb_muro_resp_antes before insert on public.crumb_muro_respuestas
+  for each row execute function public.crumb_muro_resp_antes();
+
+-- Solo el docente marca anuncios
+create or replace function public.crumb_muro_antes() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not crumb_es_docente_de(new.clase_id) then new.anuncio := false; new.fijado := false; end if;
+  return new;
+end $$;
+drop trigger if exists crumb_muro_antes on public.crumb_muro;
+create trigger crumb_muro_antes before insert on public.crumb_muro
+  for each row execute function public.crumb_muro_antes();
+
 -- Lista de la clase con nombres (para docentes y para armar grupos)
 create or replace function public.crumb_integrantes(p_clase uuid)
 returns table (usuario_id uuid, nombre text, apellido text, email text, rol text, unido_at timestamptz)
@@ -630,6 +690,8 @@ alter table public.crumb_trabajo_miembros enable row level security;
 alter table public.crumb_doc_cambios enable row level security;
 alter table public.crumb_chat enable row level security;
 alter table public.crumb_eventos enable row level security;
+alter table public.crumb_muro enable row level security;
+alter table public.crumb_muro_respuestas enable row level security;
 
 do $$
 declare r record;
@@ -719,6 +781,23 @@ create policy registrar on public.crumb_eventos for insert to authenticated
 create policy leer on public.crumb_eventos for select to authenticated
   using (usuario_id = auth.uid() or crumb_es_docente_de(clase_id));
 
+-- Muro: lo ve toda la clase; publica según el modo que elige el docente
+create policy leer on public.crumb_muro for select to authenticated
+  using (crumb_es_miembro(clase_id));
+create policy publicar on public.crumb_muro for insert to authenticated
+  with check (autor_id = auth.uid() and crumb_muro_puede(clase_id, false));
+create policy fijar on public.crumb_muro for update to authenticated
+  using (crumb_es_docente_de(clase_id)) with check (crumb_es_docente_de(clase_id));
+create policy borrar on public.crumb_muro for delete to authenticated
+  using (autor_id = auth.uid() or crumb_es_docente_de(clase_id));
+
+create policy leer on public.crumb_muro_respuestas for select to authenticated
+  using (crumb_es_miembro(clase_id));
+create policy responder on public.crumb_muro_respuestas for insert to authenticated
+  with check (autor_id = auth.uid() and exists (select 1 from crumb_muro m where m.id = post_id and crumb_muro_puede(m.clase_id, true)));
+create policy borrar on public.crumb_muro_respuestas for delete to authenticated
+  using (autor_id = auth.uid() or crumb_es_docente_de(clase_id));
+
 -- =====================================================================
 --  Permisos de la API (columna por columna donde importa)
 -- =====================================================================
@@ -726,21 +805,27 @@ revoke all on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
-  public.crumb_chat, public.crumb_eventos
+  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas
   from anon, authenticated;
 
 grant select on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases, public.crumb_miembros,
   public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas, public.crumb_trabajos,
-  public.crumb_trabajo_miembros, public.crumb_doc_cambios, public.crumb_chat, public.crumb_eventos
+  public.crumb_trabajo_miembros, public.crumb_doc_cambios, public.crumb_chat, public.crumb_eventos,
+  public.crumb_muro, public.crumb_muro_respuestas
   to authenticated;
 
 grant update (registro_alumnos_abierto, dominio_alumnos, limite_mensajes_dia, actualizado_at)
   on public.crumb_config to authenticated;
 grant insert (nombre, curso, descripcion, docente_id, nivel_ayuda, max_migajitas, color)
   on public.crumb_clases to authenticated;
-grant update (nombre, curso, descripcion, nivel_ayuda, max_migajitas, color, archivada)
+grant update (nombre, curso, descripcion, nivel_ayuda, max_migajitas, color, archivada, muro_modo)
   on public.crumb_clases to authenticated;
+grant insert (clase_id, texto, anuncio) on public.crumb_muro to authenticated;
+grant update (fijado) on public.crumb_muro to authenticated;
+grant delete on public.crumb_muro to authenticated;
+grant insert (post_id, texto) on public.crumb_muro_respuestas to authenticated;
+grant delete on public.crumb_muro_respuestas to authenticated;
 grant delete on public.crumb_clases to authenticated;
 grant delete on public.crumb_miembros to authenticated;
 grant insert (clase_id, titulo, tipo, storage_path, url, mime, tamano, usar_en_ia, estado_ia, subido_por)
@@ -761,7 +846,7 @@ grant all on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
-  public.crumb_chat, public.crumb_eventos
+  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas
   to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
@@ -784,6 +869,14 @@ begin
   if not exists (select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and tablename = 'crumb_doc_cambios') then
     alter publication supabase_realtime add table public.crumb_doc_cambios;
+  end if;
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and tablename = 'crumb_muro') then
+    alter publication supabase_realtime add table public.crumb_muro;
+  end if;
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and tablename = 'crumb_muro_respuestas') then
+    alter publication supabase_realtime add table public.crumb_muro_respuestas;
   end if;
 end $$;
 

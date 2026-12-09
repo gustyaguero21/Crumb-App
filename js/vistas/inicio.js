@@ -68,7 +68,7 @@ export async function render(main) {
     const ir = (pestana) => `#/clase/${c.id}/${pestana}`;
 
     return h('article', { class: 'clase-card' },
-      h('a', { class: 'cubrir', href: ir('tareas'), 'aria-label': `Abrir ${c.nombre}` }),
+      h('a', { class: 'cubrir', href: `#/clase/${c.id}`, 'aria-label': `Abrir ${c.nombre}` }),
       h('div', { class: 'banda', style: { background: `linear-gradient(135deg, ${c.color} 0%, ${oscurecer(c.color, 0.45)} 100%)` } },
         h('span', { class: 'banda-icono' }, icono(iconoMateria(c.nombre))),
         h('div', { class: 'banda-texto' },
@@ -88,10 +88,10 @@ export async function render(main) {
           proxima ? h('span', null, h('small', null, 'Próxima entrega'), h('b', null, proxima.titulo), ` · ${fecha(proxima.vence_at, true)}`)
             : h('span', null, 'Sin entregas próximas'))),
       h('nav', { class: 'pie', 'aria-label': `Accesos de ${c.nombre}` },
+        h('a', { href: ir('muro') }, icono('chat'), 'Muro'),
         h('a', { href: ir('tareas') }, icono('tarea'), 'Tareas'),
         h('a', { href: ir('material') }, icono('archivo'), 'Material'),
-        h('a', { href: ir('crumb') }, icono('chispa'), 'Crumb IA'),
-        soyDocente ? h('a', { href: ir('alumnos') }, icono('usuarios'), 'Alumnos') : null));
+        h('a', { href: ir('crumb') }, icono('chispa'), 'Crumb IA')));
   }
 
   async function nuevaClase() {

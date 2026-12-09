@@ -8,22 +8,23 @@ import { crearPanelCrumb } from '../crumb-chat.js';
 import { fijarContexto } from '../integridad.js';
 import { BUCKET, indexarMaterial, sePuedeIndexar } from '../indexar.js';
 import { COLORES_CLASE } from './inicio.js';
+import { muro } from './muro.js';
 
 const PESTANAS_DOCENTE = [
-  ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['alumnos', 'Alumnos', 'usuarios'],
+  ['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['alumnos', 'Alumnos', 'usuarios'],
   ['crumb', 'Crumb IA', 'chispa'], ['integridad', 'Integridad', 'escudo'], ['ajustes', 'Ajustes', 'ajustes'],
 ];
 const yaIntentados = new Set();
-const PESTANAS_ALUMNO = [['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['crumb', 'Crumb IA', 'chispa']];
+const PESTANAS_ALUMNO = [['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['crumb', 'Crumb IA', 'chispa']];
 
-export async function render(main, [claseId, pestana = 'tareas']) {
+export async function render(main, [claseId, pestana = 'muro']) {
   vaciar(main, cargando());
   const clase = ok(await sb.from('crumb_clases').select('*').eq('id', claseId).maybeSingle());
   if (!clase) throw new Error('No encontramos esta clase o no sos parte de ella.');
   const miembro = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', claseId).eq('usuario_id', estado.perfil.id).maybeSingle());
   const soyDocente = miembro?.rol === 'docente' || esSuperadmin();
   const pestanas = soyDocente ? PESTANAS_DOCENTE : PESTANAS_ALUMNO;
-  if (!pestanas.some(([p]) => p === pestana)) pestana = 'tareas';
+  if (!pestanas.some(([p]) => p === pestana)) pestana = 'muro';
   fijarContexto(claseId, null);
 
   const contenido = h('div');
@@ -42,8 +43,8 @@ export async function render(main, [claseId, pestana = 'tareas']) {
       pestanas.map(([id, texto, ic]) => h('a', { href: `#/clase/${claseId}/${id}`, class: id === pestana ? 'act' : null }, icono(ic), texto))),
     contenido);
 
-  const vistas = { tareas, material, alumnos, crumb, integridad, ajustes };
-  await vistas[pestana](contenido, { clase, soyDocente });
+  const vistas = { muro, tareas, material, alumnos, crumb, integridad, ajustes };
+  return vistas[pestana](contenido, { clase, soyDocente });
 }
 
 // ---------------------------------------------------------------- Tareas
