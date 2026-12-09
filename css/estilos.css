@@ -85,12 +85,42 @@ main.pagina { padding: 20px; max-width: 1180px; margin: 0 auto; padding-bottom: 
 
 /* ---------- Tarjetas de clases ---------- */
 .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.clase-card { background: #fff; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; box-shadow: var(--sombra); transition: transform .12s, box-shadow .12s; }
-.clase-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(15, 23, 42, .1); }
-.clase-card .banda { height: 74px; padding: 14px 16px; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; }
-.clase-card .banda b { font-size: 1.08rem; }
-.clase-card .banda span { font-size: .84rem; opacity: .9; }
-.clase-card .cuerpo { padding: 12px 16px 14px; font-size: .88rem; color: var(--suave); display: flex; justify-content: space-between; gap: 8px; }
+.grilla-clases { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.clase-card { position: relative; background: #fff; border: 1px solid var(--borde); border-radius: 14px; overflow: hidden; color: inherit; display: flex; flex-direction: column; box-shadow: var(--sombra); transition: transform .15s, box-shadow .15s; }
+.clase-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(15, 23, 42, .14); }
+.clase-card .cubrir { position: absolute; inset: 0; z-index: 1; border-radius: 14px; }
+.clase-card .cubrir:focus-visible { outline: 3px solid rgba(11, 79, 192, .45); outline-offset: -3px; }
+.clase-card .banda { position: relative; height: 112px; padding: 16px 18px; color: #fff; display: flex; align-items: flex-end; overflow: hidden; }
+.clase-card .banda::before { content: ""; position: absolute; width: 190px; height: 190px; border-radius: 50%; right: -55px; top: -80px; background: rgba(255, 255, 255, .12); }
+.clase-card .banda::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255, 255, 255, .16) 1.2px, transparent 1.3px); background-size: 14px 14px; mask-image: linear-gradient(105deg, transparent 35%, #000 100%); -webkit-mask-image: linear-gradient(105deg, transparent 35%, #000 100%); }
+.clase-card .banda-icono { position: absolute; right: 16px; top: 14px; width: 62px; height: 62px; border-radius: 16px; background: rgba(255, 255, 255, .16); display: flex; align-items: center; justify-content: center; z-index: 1; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+.clase-card .banda-icono svg.i { width: 34px; height: 34px; stroke-width: 1.7; }
+.clase-card .banda-texto { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding-right: 76px; text-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.clase-card .banda-texto b { font-size: 1.22rem; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.clase-card .banda-texto span { font-size: .9rem; opacity: .92; margin-top: 2px; font-weight: 600; }
+.clase-card .cuerpo { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; font-size: .88rem; flex: 1; }
+.clase-card .docente-fila { display: flex; align-items: center; gap: 9px; color: var(--suave); font-weight: 600; }
+.clase-card .docente-fila .badge { margin-left: auto; }
+.clase-card .datos-clase { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; color: var(--texto); }
+.clase-card .datos-clase > span:not(.badge) { display: inline-flex; align-items: center; gap: 5px; }
+.clase-card .datos-clase svg.i { width: 16px; height: 16px; color: var(--suave); }
+.clase-card .datos-clase .badge { margin-left: auto; }
+.clase-card .badge svg.i { width: 13px; height: 13px; }
+.clase-card .proxima { display: flex; align-items: center; gap: 10px; background: var(--celeste); border-radius: 10px; padding: 9px 11px; color: var(--texto); }
+.clase-card .proxima svg.i { color: var(--azul2); flex: none; }
+.clase-card .proxima small { display: block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--suave); }
+.clase-card .proxima b { font-weight: 700; }
+.clase-card .proxima.vacia { background: transparent; border: 1px dashed var(--borde2); color: var(--suave); }
+.clase-card .proxima.vacia svg.i { color: var(--suave); }
+.clase-card .pie { display: flex; border-top: 1px solid var(--borde); position: relative; z-index: 2; }
+.clase-card .pie a { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 4px; font-size: .8rem; font-weight: 700; color: var(--suave); text-decoration: none; min-height: 44px; }
+.clase-card .pie a + a { border-left: 1px solid var(--borde); }
+.clase-card .pie a:hover { background: var(--celeste); color: var(--azul); }
+.clase-card .pie svg.i { width: 16px; height: 16px; }
+html.osc .clase-card:hover { box-shadow: 0 12px 28px rgba(0, 0, 0, .45); }
+html.osc .clase-card .pie a { color: #94a3b8; }
+html.osc .clase-card .pie a:hover { background: #16213a; color: #8fb0ff; }
+html.osc .clase-card .proxima svg.i { color: #8fb0ff; }
 
 /* ---------- Pestañas ---------- */
 .tabs { display: flex; gap: 2px; border-bottom: 2px solid var(--borde); margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }

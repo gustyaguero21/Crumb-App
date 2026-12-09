@@ -1,6 +1,6 @@
 // Inicio: las clases de la persona.
 import { sb, ok, rpc, estado, esDocente, esAlumno } from '../sb.js';
-import { h, vaciar, icono, campo, formularioModal, cargando, vacio, nombreDe, toast } from '../ui.js';
+import { h, vaciar, icono, campo, formularioModal, cargando, vacio, nombreDe, toast, avatar, fecha } from '../ui.js';
 
 export const COLORES_CLASE = [
   ['#003794', 'Azul colegio'], ['#2c8a26', 'Verde colegio'], ['#0b4fc0', 'Azul claro'], ['#7c3aed', 'Violeta'],
@@ -22,7 +22,9 @@ export async function render(main) {
 
   async function cargar() {
     const filas = ok(await sb.from('crumb_miembros')
-      .select('rol, clase:crumb_clases(id, nombre, curso, color, archivada, docente:crumb_perfiles!crumb_clases_docente_id_fkey(nombre, apellido))')
+      .select(`rol, clase:crumb_clases(id, nombre, curso, color, archivada,
+        docente:crumb_perfiles!crumb_clases_docente_id_fkey(id, nombre, apellido),
+        miembros:crumb_miembros(rol), tareas:crumb_tareas(id, titulo, vence_at), trabajos:crumb_trabajos(tarea_id, estado))`)
       .eq('usuario_id', estado.perfil.id));
     const clases = filas.filter((f) => f.clase).map((f) => ({ ...f.clase, miRol: f.rol }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -35,19 +37,61 @@ export async function render(main) {
       return;
     }
     vaciar(lista,
-      h('div', { class: 'grilla' }, activas.map(tarjeta)),
+      h('div', { class: 'grilla grilla-clases' }, activas.map(tarjeta)),
       archivadas.length ? h('div', { style: { marginTop: '20px' } },
         h('button', { class: 'link', onclick: () => { verArchivadas.valor = !verArchivadas.valor; cargar(); } },
           verArchivadas.valor ? 'Ocultar clases archivadas' : `Ver clases archivadas (${archivadas.length})`),
-        verArchivadas.valor ? h('div', { class: 'grilla', style: { marginTop: '12px', opacity: '.75' } }, archivadas.map(tarjeta)) : null) : null);
+        verArchivadas.valor ? h('div', { class: 'grilla grilla-clases', style: { marginTop: '12px', opacity: '.75' } }, archivadas.map(tarjeta)) : null) : null);
   }
 
   function tarjeta(c) {
-    return h('a', { class: 'clase-card', href: `#/clase/${c.id}` },
-      h('div', { class: 'banda', style: { background: c.color } }, h('b', null, c.nombre), h('span', null, c.curso || ' ')),
+    const soyDocente = c.miRol === 'docente';
+    const ahora = new Date();
+    const alumnos = (c.miembros || []).filter((m) => m.rol === 'alumno').length;
+    const tareas = c.tareas || [];
+    const trabajos = c.trabajos || [];
+    let pendiente;
+    let proximas;
+    if (soyDocente) {
+      const n = trabajos.filter((t) => t.estado === 'entregado').length;
+      pendiente = n ? h('span', { class: 'badge ambar' }, `${n} para revisar`) : h('span', { class: 'badge verde' }, icono('check'), 'Todo revisado');
+      proximas = tareas;
+    } else {
+      const hechas = new Set(trabajos.filter((t) => t.estado !== 'borrador').map((t) => t.tarea_id));
+      const faltan = tareas.filter((t) => !hechas.has(t.id));
+      pendiente = faltan.length ? h('span', { class: 'badge ambar' }, `${faltan.length} pendiente${faltan.length === 1 ? '' : 's'}`)
+        : h('span', { class: 'badge verde' }, icono('check'), 'Al día');
+      proximas = faltan;
+    }
+    const proxima = proximas.filter((t) => t.vence_at && new Date(t.vence_at) > ahora)
+      .sort((a, b) => new Date(a.vence_at) - new Date(b.vence_at))[0];
+    const ir = (pestana) => `#/clase/${c.id}/${pestana}`;
+
+    return h('article', { class: 'clase-card' },
+      h('a', { class: 'cubrir', href: ir('tareas'), 'aria-label': `Abrir ${c.nombre}` }),
+      h('div', { class: 'banda', style: { background: `linear-gradient(135deg, ${c.color} 0%, ${oscurecer(c.color, 0.45)} 100%)` } },
+        h('span', { class: 'banda-icono' }, icono(iconoMateria(c.nombre))),
+        h('div', { class: 'banda-texto' },
+          h('b', null, c.nombre),
+          h('span', null, c.curso || '\u00a0'))),
       h('div', { class: 'cuerpo' },
-        h('span', null, c.miRol === 'docente' ? 'Sos docente' : `Prof. ${nombreDe(c.docente)}`),
-        c.archivada ? h('span', { class: 'badge' }, 'Archivada') : null));
+        h('div', { class: 'docente-fila' },
+          c.docente ? avatar(c.docente) : null,
+          h('span', null, soyDocente ? 'Sos docente de esta clase' : `Prof. ${nombreDe(c.docente)}`),
+          c.archivada ? h('span', { class: 'badge' }, 'Archivada') : null),
+        h('div', { class: 'datos-clase' },
+          h('span', null, icono('usuarios'), `${alumnos} alumno${alumnos === 1 ? '' : 's'}`),
+          h('span', null, icono('tarea'), `${tareas.length} tarea${tareas.length === 1 ? '' : 's'}`),
+          pendiente),
+        h('div', { class: 'proxima' + (proxima ? '' : ' vacia') },
+          icono('calendario'),
+          proxima ? h('span', null, h('small', null, 'Próxima entrega'), h('b', null, proxima.titulo), ` · ${fecha(proxima.vence_at, true)}`)
+            : h('span', null, 'Sin entregas próximas'))),
+      h('nav', { class: 'pie', 'aria-label': `Accesos de ${c.nombre}` },
+        h('a', { href: ir('tareas') }, icono('tarea'), 'Tareas'),
+        h('a', { href: ir('material') }, icono('archivo'), 'Material'),
+        h('a', { href: ir('crumb') }, icono('chispa'), 'Crumb IA'),
+        soyDocente ? h('a', { href: ir('alumnos') }, icono('usuarios'), 'Alumnos') : null));
   }
 
   async function nuevaClase() {
@@ -74,4 +118,28 @@ export async function render(main) {
   }
 
   await cargar();
+}
+
+// Ícono según la materia (por palabras del nombre)
+const MATERIAS = [
+  [/educación física|educacion fisica|deporte|ed\. ?f/i, 'm_deporte'],
+  [/histor|geograf|social|cienc.*soc/i, 'm_globo'],
+  [/matem|álgebra|algebra|geometr|contab|econom|estad/i, 'm_calculo'],
+  [/lengua|literat|práct.*leng|redac|castell/i, 'm_pluma'],
+  [/biolog|natural|ambient|salud/i, 'm_hoja'],
+  [/químic|quimic|físic|fisic|laborat/i, 'm_matraz'],
+  [/arte|plástic|plastic|dibujo|visual|diseñ/i, 'm_paleta'],
+  [/músic|music|coro/i, 'm_musica'],
+  [/inglés|ingles|francés|frances|portugu|italian|idioma|english/i, 'm_idioma'],
+  [/informát|informat|comput|tecnolog|robót|robot|program|tic/i, 'm_compu'],
+  [/ética|etica|ciudadan|derecho|filosof|formación|formacion|religi|catequ/i, 'm_balanza'],
+];
+function iconoMateria(nombre = '') {
+  return (MATERIAS.find(([re]) => re.test(nombre)) || [null, 'm_libro'])[1];
+}
+
+function oscurecer(hex, cuanto) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * (1 - cuanto)));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
