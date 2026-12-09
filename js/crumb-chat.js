@@ -82,7 +82,7 @@ export function crearPanelCrumb({ claseId, trabajoId = null, lateral = false, so
     } catch (e) {
       pensando.remove();
       const el = burbuja('crumb', e.message || 'No pude responder ahora. Probá en un rato.');
-      el.style.background = '#fef2f2';
+      el.classList.add('error');
     } finally {
       enviarBtn.disabled = false;
       texto.focus();

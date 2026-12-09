@@ -1,13 +1,13 @@
 // Pantallas sin sesión: ingresar, crear cuenta, recuperar contraseña.
 import { sb, ok, traducir, config } from '../sb.js';
-import { h, vaciar, campo, toast } from '../ui.js';
+import { h, vaciar, campo, toast, botonTema } from '../ui.js';
 
 function urlVuelta() {
   return location.origin + location.pathname;
 }
 
 function caja(...contenido) {
-  return h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso' },
+  return h('div', { class: 'fondo-ingreso' }, botonTema('tema-flot'), h('div', { class: 'caja-ingreso' },
     h('div', { class: 'logos' },
       h('img', { src: 'assets/logo-crumb.png', alt: 'Crumb' }),
       h('img', { class: 'escudo', src: 'assets/escudo-san-nicolas.png', alt: 'Escudo del colegio' })),

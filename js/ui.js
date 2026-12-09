@@ -253,3 +253,31 @@ export async function copiarTexto(texto) {
     toast('No se pudo copiar. Seleccioná el texto a mano.', true);
   }
 }
+
+// ---------- Modo claro / oscuro (igual que Planillas) ----------
+export const esOscuro = () => document.documentElement.classList.contains('osc');
+
+export function aplicarTema(osc) {
+  document.documentElement.classList.toggle('osc', osc);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', osc ? '#0b1f4d' : '#003794');
+  document.querySelectorAll('button.tema').forEach((b) => {
+    b.textContent = osc ? '☀' : '☾';
+    b.title = osc ? 'Modo claro' : 'Modo oscuro';
+  });
+}
+
+export function botonTema(extra = '') {
+  const b = h('button', { type: 'button', class: ('tema ' + extra).trim(), 'aria-label': 'Cambiar entre modo claro y oscuro', title: esOscuro() ? 'Modo claro' : 'Modo oscuro' }, esOscuro() ? '☀' : '☾');
+  b.addEventListener('click', () => {
+    const osc = !esOscuro();
+    aplicarTema(osc);
+    try { localStorage.setItem('sn_tema', osc ? 'oscuro' : 'claro'); } catch { /* sin almacenamiento */ }
+  });
+  return b;
+}
+
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', (e) => {
+  let elegido = null;
+  try { elegido = localStorage.getItem('sn_tema'); } catch { /* nada */ }
+  if (!elegido) aplicarTema(e.matches);
+});

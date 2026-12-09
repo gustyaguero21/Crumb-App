@@ -36,7 +36,7 @@ function barraHerramientas(getEditor) {
     boton('Negrita', h('b', null, 'B'), (c) => c.toggleBold(), (ed) => ed.isActive('bold')),
     boton('Cursiva', h('i', { style: { fontFamily: 'Georgia, serif' } }, 'I'), (c) => c.toggleItalic(), (ed) => ed.isActive('italic')),
     boton('Subrayado', h('u', null, 'U'), (c) => c.toggleUnderline(), (ed) => ed.isActive('underline')),
-    boton('Resaltar', h('span', { style: { background: '#fff2a8', padding: '0 4px', borderRadius: '3px' } }, 'A'), (c) => c.toggleHighlight(), (ed) => ed.isActive('highlight')),
+    boton('Resaltar', h('span', { class: 'muestra-resaltado' }, 'A'), (c) => c.toggleHighlight(), (ed) => ed.isActive('highlight')),
     h('span', { class: 'sep' }),
     boton('Lista', icono('lista'), (c) => c.toggleBulletList(), (ed) => ed.isActive('bulletList')),
     boton('Lista numerada', icono('listanum'), (c) => c.toggleOrderedList(), (ed) => ed.isActive('orderedList')),

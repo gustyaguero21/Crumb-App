@@ -1,6 +1,6 @@
 // Arranque de Crumb: sesión, barra superior y rutas.
 import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
-import { h, vaciar, icono, avisarError, nombreDe } from './ui.js';
+import { h, vaciar, icono, avisarError, nombreDe, botonTema } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 
 const app = document.getElementById('app');
@@ -54,6 +54,7 @@ function barraSuperior() {
       ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL }, icono('planillas'), 'Planillas')
       : null,
     h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
+    botonTema(),
     h('button', { class: 'btn-top', onclick: salir, title: 'Cerrar sesión' }, icono('salir'), 'Salir'));
 }
 
@@ -104,7 +105,7 @@ async function mostrarRuta() {
 }
 
 function pantallaMensaje(titulo, texto) {
-  return h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso' },
+  return h('div', { class: 'fondo-ingreso' }, botonTema('tema-flot'), h('div', { class: 'caja-ingreso' },
     h('div', { class: 'logos' }, h('img', { src: 'assets/logo-crumb-128.png', alt: 'Crumb' })),
     h('h1', null, titulo), h('p', { class: 'muted', style: { textAlign: 'center', margin: '10px 0 16px' } }, texto),
     h('button', { class: 'pri', style: { width: '100%' }, onclick: salir }, 'Salir')));

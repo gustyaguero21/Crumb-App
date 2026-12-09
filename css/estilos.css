@@ -53,7 +53,7 @@ label.check input { width: 18px; height: 18px; min-height: 0; }
 /* ---------- Barra superior ---------- */
 .top { background: var(--azul); color: #fff; display: flex; align-items: center; gap: 14px; padding: 8px 20px; padding-top: max(8px, env(safe-area-inset-top)); position: sticky; top: 0; z-index: 30; border-bottom: 5px solid var(--verde); flex-wrap: wrap; }
 .top .marca { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 800; letter-spacing: .3px; line-height: 1.1; }
-.top .marca img { width: 40px; height: 40px; border-radius: 10px; }
+.top .marca img { height: 46px; width: auto; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
 .top .marca small { display: block; font-weight: 500; font-size: .74rem; opacity: .8; letter-spacing: 0; }
 .top nav { display: flex; gap: 4px; }
 .top nav a { color: #dbe7f7; text-decoration: none; padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: .92rem; }
@@ -131,8 +131,8 @@ input.input-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font
 .fondo-ingreso { min-height: 100vh; background: linear-gradient(135deg, var(--azul) 0%, var(--azul2) 55%, var(--verde) 100%); display: flex; align-items: center; justify-content: center; padding: 24px; padding-top: max(24px, env(safe-area-inset-top)); }
 .caja-ingreso { width: min(450px, 100%); background: #fff; border-radius: 14px; border-top: 6px solid var(--verde); box-shadow: 0 20px 50px rgba(0, 0, 0, .25); padding: 26px; }
 .caja-ingreso .logos { display: flex; justify-content: center; align-items: center; gap: 14px; margin-bottom: 8px; }
-.caja-ingreso .logos img { width: 84px; height: 84px; object-fit: contain; }
-.caja-ingreso .logos img.escudo { width: 64px; height: 64px; }
+.caja-ingreso .logos img { height: 104px; width: auto; object-fit: contain; }
+.caja-ingreso .logos img.escudo { height: 70px; }
 .caja-ingreso h1 { text-align: center; font-size: 1.35rem; }
 .caja-ingreso p.sub { text-align: center; color: var(--verde2); font-weight: 600; margin: 2px 0 16px; }
 .tabs-ingreso { display: flex; margin-bottom: 16px; border-bottom: 2px solid var(--borde); }
@@ -217,7 +217,7 @@ input.input-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font
 .panel-crumb { background: #fff; border: 1px solid var(--borde); border-radius: var(--radio); display: flex; flex-direction: column; height: calc(100vh - 110px); position: sticky; top: 76px; box-shadow: var(--sombra); overflow: hidden; }
 .panel-crumb.pagina-completa { height: min(72vh, 720px); position: static; }
 .panel-crumb .cabeza { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--borde); background: #f8fafc; }
-.panel-crumb .cabeza img { width: 34px; height: 34px; border-radius: 8px; }
+.panel-crumb .cabeza img { height: 38px; width: auto; }
 .panel-crumb .cabeza b { display: block; }
 .panel-crumb .cabeza small { color: var(--suave); font-size: .78rem; }
 .panel-crumb .cabeza .cerrar-panel { margin-left: auto; display: none; }
@@ -225,6 +225,8 @@ input.input-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font
 .msg { max-width: 90%; padding: 10px 12px; border-radius: 12px; font-size: .92rem; line-height: 1.5; }
 .msg.yo { align-self: flex-end; background: var(--azul); color: #fff; border-bottom-right-radius: 3px; }
 .msg.crumb { align-self: flex-start; background: #f1f5f9; border-bottom-left-radius: 3px; }
+.msg.crumb.error { background: var(--rojo-claro); }
+.muestra-resaltado { background: #fff2a8; color: #1f2937; padding: 0 4px; border-radius: 3px; }
 .msg.crumb .fuentes { margin-top: 6px; font-size: .76rem; color: var(--verde2); font-weight: 600; }
 .msg ul, .msg ol { margin: 4px 0; padding-left: 1.2em; }
 .msg p + p { margin-top: 6px; }
@@ -239,7 +241,7 @@ input.input-codigo { font-family: ui-monospace, Menlo, Consolas, monospace; font
   .panel-crumb.lateral.abierto { transform: none; }
   .panel-crumb.lateral .cabeza .cerrar-panel { display: inline-flex; }
   .boton-crumb-flotante { display: inline-flex; position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 65; border-radius: 99px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); min-height: 50px; padding: 8px 18px 8px 8px; }
-  .boton-crumb-flotante img { width: 34px; height: 34px; border-radius: 50%; }
+  .boton-crumb-flotante img { height: 34px; width: auto; }
 }
 
 /* ---------- Alumno: no se puede seleccionar fuera de los campos ---------- */
@@ -251,3 +253,81 @@ body.modo-alumno input, body.modo-alumno textarea, body.modo-alumno .ProseMirror
 .stat { background: #fff; border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px 16px; box-shadow: var(--sombra); }
 .stat small { color: var(--suave); font-weight: 600; font-size: .8rem; }
 .stat b { display: block; font-size: 1.7rem; color: var(--azul); }
+
+/* ---------- Botón de modo claro / oscuro ---------- */
+button.tema { background: transparent; border: 1px solid rgba(255, 255, 255, .45); color: #fff; width: 38px; height: 38px; min-height: 0; padding: 0; border-radius: 50%; font-size: 1.05rem; line-height: 1; flex: none; }
+button.tema:hover { background: rgba(255, 255, 255, .12); filter: none; }
+.tema-flot { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; z-index: 5; background: rgba(0, 0, 0, .15); }
+
+/* ================================================================
+   MODO OSCURO (mismos colores que Planillas: clase "osc" en <html>)
+   ================================================================ */
+html.osc {
+  color-scheme: dark;
+  --texto: #e2e8f0; --suave: #94a3b8; --borde: #22304a; --borde2: #334155; --fondo: #0b1220;
+  --celeste: #1c2b4a; --verde2: #5cc95a; --verde-claro: #0f2f1d; --ambar: #fcd58a; --ambar-claro: #3a2e12;
+  --rojo: #f87171; --rojo-claro: #3b1414; --sombra: 0 1px 2px rgba(0, 0, 0, .3);
+}
+html.osc body { background: var(--fondo); color: var(--texto); }
+html.osc h1, html.osc h2, html.osc .link, html.osc .tabs a.act, html.osc .tabs-ingreso button.act,
+html.osc .caja-ingreso h1, html.osc .codigo-box .codigo, html.osc .stat b, html.osc .consigna a,
+html.osc details.card summary, html.osc .ProseMirror a { color: #8fb0ff !important; }
+html.osc a { color: #8fb0ff; }
+html.osc a.btn, html.osc a.fila-item, html.osc a.clase-card { color: var(--texto); }
+html.osc .migas a { color: var(--suave); }
+html.osc button, html.osc .btn { background: #16213a; border-color: #2b3a55; color: #e2e8f0; }
+html.osc .pri { background: #2350b8; border-color: #2350b8; color: #fff; }
+html.osc .verde { background: #2c8a26; border-color: #2c8a26; color: #fff; }
+html.osc .peligro { background: #16213a; color: #f87171; border-color: #7f1d1d; }
+html.osc .fantasma, html.osc button.link { background: transparent; border-color: transparent; }
+html.osc input, html.osc select, html.osc textarea { background: #0f172a; border-color: #334155; color: #e2e8f0; }
+html.osc input::placeholder, html.osc textarea::placeholder { color: #64748b; }
+html.osc label.campo { color: #cbd5e1; }
+html.osc .top { background: #0b1f4d; }
+html.osc .top .btn-top, html.osc .top a.btn { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .35); }
+html.osc .top nav a { color: #dbe7f7; }
+html.osc .top nav a.act { background: var(--verde); color: #fff; }
+html.osc .top .marca { color: #fff; }
+html.osc button.tema { background: transparent; border-color: rgba(255, 255, 255, .35); color: #fff; }
+html.osc .tema-flot { background: rgba(0, 0, 0, .25); }
+html.osc .card, html.osc .clase-card, html.osc .fila-item, html.osc .modal-caja, html.osc .caja-ingreso,
+html.osc .barra-trabajo, html.osc .herramientas, html.osc .hoja, html.osc .panel-crumb, html.osc .stat,
+html.osc .miniatura { background: #111c33; border-color: #22304a; }
+html.osc a.fila-item:hover { background: #16213a; border-color: #2b3a55; }
+html.osc .clase-card .cuerpo { color: var(--suave); }
+html.osc .modal { background: rgba(0, 0, 0, .6); }
+html.osc .fondo-ingreso { background: linear-gradient(135deg, #0b1f4d 0%, #123a8a 55%, #1d5a1a 100%); }
+html.osc .tabs, html.osc .tabs-ingreso { border-color: #2b3a55; }
+html.osc .tabs-ingreso button { background: none; }
+html.osc .badge { background: #1e293b; color: #cbd5e1; }
+html.osc .badge.azul { background: #1c2b4a; color: #8fb0ff; }
+html.osc .badge.verde { background: #0f2f1d; color: #86efac; }
+html.osc .badge.ambar { background: #3a2e12; color: #fcd58a; }
+html.osc .badge.rojo { background: #3b1414; color: #fca5a5; }
+html.osc .tipo-icono { background: #1c2b4a; color: #8fb0ff; }
+html.osc .tipo-icono.verde { background: #0f2f1d; color: #86efac; }
+html.osc .ok-msg { background: #0f2f1d; border-color: #166534; color: #86efac; }
+html.osc .aviso { background: #3a2e12; border-color: #6b5420; color: #fcd58a; }
+html.osc .info { background: #1c2b4a; border-color: #2b4a85; color: #cfe0ff; }
+html.osc .codigo-box { background: #1c2b4a; border-color: #2b4a85; }
+html.osc .codigo-box small { color: #cbd5e1; }
+html.osc .chip-bloqueo { background: #1c2b4a; color: #8fb0ff; }
+html.osc table.tabla th, html.osc table.tabla td { border-color: #1e293b; }
+html.osc .herramientas button { background: transparent; border-color: transparent; }
+html.osc .herramientas button.act { background: #1c2b4a; color: #8fb0ff; }
+html.osc .herramientas .sep { background: #2b3a55; }
+html.osc .ProseMirror mark { background: #6b5a12; color: #fff; }
+html.osc .ProseMirror blockquote { color: #cbd5e1; border-color: #334155; }
+html.osc .panel-crumb .cabeza { background: #0f1930; border-color: #22304a; }
+html.osc .msg.crumb { background: #1a2740; }
+html.osc .msg.yo { background: #2350b8; }
+html.osc .msg.crumb .fuentes { color: #86efac; }
+html.osc .sugerencias button { background: #1c2b4a; border-color: #2b4a85; color: #8fb0ff; }
+html.osc .form-chat { border-color: #22304a; }
+html.osc .avatar { border-color: #111c33; }
+html.osc .spinner { border-color: #334155; border-top-color: #8fb0ff; }
+html.osc #toast { background: #e2e8f0; color: #0b1220; }
+html.osc #toast.error { background: var(--rojo); color: #fff; }
+html.osc .escenario { border-color: #22304a; }
+html.osc .caja-ingreso { border-top-color: var(--verde); }
+html.osc .card.franja { border-top-color: var(--verde); }

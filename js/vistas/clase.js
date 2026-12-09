@@ -34,7 +34,7 @@ export async function render(main, [claseId, pestana = 'tareas']) {
         h('div', { class: 'titulos' },
           h('h1', null, clase.nombre),
           h('p', null, [clase.curso, clase.archivada ? 'Archivada' : null].filter(Boolean).join(' · ') || ' '),
-          clase.descripcion ? h('p', { style: { marginTop: '6px', color: '#334155' } }, clase.descripcion) : null),
+          clase.descripcion ? h('p', { style: { marginTop: '6px', color: 'var(--texto)' } }, clase.descripcion) : null),
         soyDocente ? h('div', { class: 'codigo-box' },
           h('div', null, h('small', null, 'Código de la clase'), h('span', { class: 'codigo' }, codigoLindo(clase.codigo))),
           h('button', { class: 'chico', onclick: () => copiarTexto(codigoLindo(clase.codigo)) }, icono('copiar'), 'Copiar')) : null)),

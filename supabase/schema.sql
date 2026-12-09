@@ -26,6 +26,11 @@ create table if not exists public.crumb_config (
   actualizado_at timestamptz not null default now()
 );
 
+-- Si antes se instaló la primera versión de Crumb (proyecto aparte), se actualiza:
+alter table public.crumb_config drop column if exists superadmin_email;
+drop function if exists public.crumb_crear_codigo_docente(text, int, int);
+drop table if exists public.crumb_codigos_docente cascade;
+
 insert into public.crumb_config (id) values (1) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -66,6 +71,12 @@ create table if not exists public.crumb_miembros (
   primary key (clase_id, usuario_id)
 );
 create index if not exists crumb_miembros_usuario on public.crumb_miembros (usuario_id);
+
+-- Primera versión: docente obligatorio. Ahora, si se borra al docente, la clase queda sin docente.
+alter table public.crumb_clases alter column docente_id drop not null;
+alter table public.crumb_clases drop constraint if exists crumb_clases_docente_id_fkey;
+alter table public.crumb_clases add constraint crumb_clases_docente_id_fkey
+  foreign key (docente_id) references public.crumb_perfiles (id) on delete set null;
 
 -- ---------------------------------------------------------------------
 --  Material del docente y fragmentos para la IA
