@@ -7,9 +7,9 @@
 // =====================================================================
 window.CRUMB_CONFIG = {
   // Supabase → Project Settings → API (o "Connect")
-  SUPABASE_URL: https://prbcaccrdjfebzsqdofy.supabase.co,
+  SUPABASE_URL: "https://prbcaccrdjfebzsqdofy.supabase.co",
   // La "anon public" (empieza con eyJ...) o la "publishable" (sb_publishable_...)
-  SUPABASE_KEY: sb_publishable_-p1ycMUcg7n5kgU-oybNGQ_jRDvmnav,
+  SUPABASE_KEY: "sb_publishable_-p1ycMUcg7n5kgU-oybNGQ_jRDvmnav",
 
   // Botón "Volver a Planillas" (dejalo vacío "" para ocultarlo)
   PLANILLAS_URL: "https://gustyaguero21.github.io/planillas-san-nicolas/",
