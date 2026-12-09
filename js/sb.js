@@ -2,6 +2,7 @@
 const cfg = window.CRUMB_CONFIG || {};
 
 export const config = cfg;
+export const configCargado = Boolean(window.CRUMB_CONFIG);
 export const configurado = Boolean(
   cfg.SUPABASE_URL && cfg.SUPABASE_KEY &&
   !cfg.SUPABASE_URL.includes('TU-PROYECTO') && !cfg.SUPABASE_KEY.includes('PEGAR')
@@ -9,7 +10,8 @@ export const configurado = Boolean(
 
 export const sb = configurado
   ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'crumb-sesion' },
+      // Misma sesión que Planillas (mismo proyecto y mismo sitio): si entraste a una, entraste a la otra
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
     })
   : null;
 

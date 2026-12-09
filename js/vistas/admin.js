@@ -1,10 +1,10 @@
 // Administración (solo superadmin): usuarios, códigos docentes, clases y configuración.
-import { sb, ok, rpc, estado, esSuperadmin, todas } from '../sb.js';
+import { sb, ok, rpc, esSuperadmin, todas } from '../sb.js';
 import {
-  h, vaciar, icono, campo, casilla, formularioModal, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, codigoLindo, copiarTexto,
+  h, vaciar, icono, campo, casilla, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, codigoLindo,
 } from '../ui.js';
 
-const PESTANAS = [['usuarios', 'Usuarios', 'usuarios'], ['codigos', 'Códigos docentes', 'candado'], ['clases', 'Clases', 'clases'], ['config', 'Configuración', 'ajustes']];
+const PESTANAS = [['usuarios', 'Usuarios', 'usuarios'], ['clases', 'Clases', 'clases'], ['config', 'Configuración', 'ajustes']];
 
 export async function render(main, [pestana = 'usuarios']) {
   if (!esSuperadmin()) { location.hash = '#/'; return; }
@@ -16,7 +16,7 @@ export async function render(main, [pestana = 'usuarios']) {
     h('nav', { class: 'tabs' }, PESTANAS.map(([id, t, ic]) => h('a', { href: `#/admin/${id}`, class: id === pestana ? 'act' : null }, icono(ic), t))),
     cont);
   estadisticas(main.querySelector('#stats')).catch(avisarError);
-  await ({ usuarios, codigos, clases, config })[pestana](cont);
+  await ({ usuarios, clases, config })[pestana](cont);
 }
 
 async function estadisticas(el) {
@@ -47,23 +47,19 @@ async function usuarios(cont) {
     const q = buscar.value.trim().toLowerCase();
     const filas = lista.filter((p) => (!filtroRol.value || p.rol === filtroRol.value) && (!q || `${nombreDe(p)} ${p.email}`.toLowerCase().includes(q)));
     vaciar(cuerpo, filas.slice(0, 500).map((p) => {
-      const yo = p.id === estado.perfil.id;
-      const rol = h('select', { style: { width: 'auto', minHeight: '34px', padding: '3px 6px' }, disabled: yo, 'aria-label': 'Rol' },
-        [['alumno', 'Alumno'], ['docente', 'Docente'], ['superadmin', 'Superadmin']].map(([v, t]) => h('option', { value: v, selected: p.rol === v }, t)));
-      rol.addEventListener('change', async () => {
-        if (!await confirmar(`¿Cambiar el rol de ${nombreDe(p)} a ${rol.selectedOptions[0].text}?`)) { rol.value = p.rol; return; }
-        try { ok(await sb.from('crumb_perfiles').update({ rol: rol.value }).eq('id', p.id)); p.rol = rol.value; toast('Rol actualizado'); } catch (e) { rol.value = p.rol; avisarError(e); }
-      });
+      const ROLES = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' };
+      const esAlumnoFila = p.rol === 'alumno';
       return h('tr', null,
         h('td', null, h('b', null, nombreDe(p))),
         h('td', { class: 'muted' }, p.email),
-        h('td', null, rol),
+        h('td', null, h('span', { class: 'badge ' + (esAlumnoFila ? '' : 'azul') }, ROLES[p.rol] || p.rol)),
         h('td', null, p.activo ? h('span', { class: 'badge verde' }, 'Activo') : h('span', { class: 'badge rojo' }, 'Pausado')),
         h('td', { class: 'muted' }, fecha(p.creado_at)),
-        h('td', { class: 'der' }, yo ? h('span', { class: 'muted' }, 'Vos') : h('button', { class: 'chico' + (p.activo ? ' peligro' : ''), onclick: async () => {
-          if (p.activo && !await confirmar(`${nombreDe(p)} no va a poder usar Crumb hasta que lo reactives. Sus trabajos quedan guardados.`, { boton: 'Pausar', peligro: true })) return;
-          try { ok(await sb.from('crumb_perfiles').update({ activo: !p.activo }).eq('id', p.id)); p.activo = !p.activo; dibujar(); } catch (e) { avisarError(e); }
-        } }, p.activo ? 'Pausar' : 'Reactivar')));
+        h('td', { class: 'der' }, !esAlumnoFila ? h('span', { class: 'muted', title: 'Roles y pausas del personal se manejan en Planillas → Usuarios' }, 'Desde Planillas')
+          : h('button', { class: 'chico' + (p.activo ? ' peligro' : ''), onclick: async () => {
+            if (p.activo && !await confirmar(`${nombreDe(p)} no va a poder entrar hasta que lo reactives. Sus trabajos quedan guardados.`, { boton: 'Pausar', peligro: true })) return;
+            try { await rpc('crumb_pausar_alumno', { p_usuario: p.id, p_pausar: p.activo }); p.activo = !p.activo; dibujar(); } catch (e) { avisarError(e); }
+          } }, p.activo ? 'Pausar' : 'Reactivar')));
     }));
   };
   buscar.addEventListener('input', dibujar);
@@ -73,47 +69,7 @@ async function usuarios(cont) {
     h('div', { class: 'acciones', style: { marginBottom: '12px' } }, buscar, filtroRol),
     h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla' },
       h('thead', null, h('tr', null, ['Nombre', 'Email', 'Rol', 'Estado', 'Alta', ''].map((t) => h('th', null, t)))), cuerpo)),
-    h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Para borrar una cuenta del todo: Supabase → Authentication → Users. Pausar alcanza para quitar el acceso.')));
-}
-
-async function codigos(cont) {
-  vaciar(cont, cargando());
-  const lista = ok(await sb.from('crumb_codigos_docente').select('*').order('creado_at', { ascending: false }));
-  const url = location.origin + location.pathname;
-  const invitacion = (c) => `Hola! Te invito a Crumb, la plataforma educativa del colegio.\n1) Entrá a ${url}\n2) Tocá "Crear cuenta"\n3) Usá este código de docente: ${codigoLindo(c.codigo)}`;
-  const recargar = () => codigos(cont);
-  const nuevo = async () => {
-    const r = await formularioModal('Nuevo código para docentes', (f) => f.append(
-      campo('Para quién / descripción', { name: 'descripcion', maxlength: 120, placeholder: 'Profes de secundaria 2027' }),
-      h('div', { class: 'dos-campos' },
-        campo('Cantidad de usos (vacío = sin límite)', { name: 'usos', type: 'number', min: 1 }),
-        campo('Vence en días (vacío = no vence)', { name: 'dias', type: 'number', min: 1, value: 30 }))),
-    async (d) => rpc('crumb_crear_codigo_docente', {
-      p_descripcion: d.descripcion, p_usos_max: d.usos ? parseInt(d.usos, 10) : null, p_dias: d.dias ? parseInt(d.dias, 10) : null,
-    }), { textoBoton: 'Crear código' });
-    if (r) { toast('Código creado: ' + codigoLindo(r)); recargar(); }
-  };
-  vaciar(cont,
-    h('div', { class: 'info', style: { marginBottom: '12px' } }, 'Los docentes crean su cuenta con uno de estos códigos. Los alumnos usan el código de cada clase.'),
-    h('div', { class: 'acciones', style: { marginBottom: '12px' } }, h('button', { class: 'pri', onclick: nuevo }, icono('mas'), 'Nuevo código')),
-    lista.length ? h('div', { class: 'card' }, h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla' },
-      h('thead', null, h('tr', null, ['Código', 'Descripción', 'Usos', 'Vence', 'Estado', ''].map((t) => h('th', null, t)))),
-      h('tbody', null, lista.map((c) => {
-        const vencido = c.vence_at && new Date(c.vence_at) < new Date();
-        const agotado = c.usos_max && c.usos >= c.usos_max;
-        return h('tr', null,
-          h('td', null, h('code', { style: { fontWeight: 800, letterSpacing: '2px' } }, codigoLindo(c.codigo))),
-          h('td', null, c.descripcion || ''),
-          h('td', null, `${c.usos}${c.usos_max ? ' / ' + c.usos_max : ''}`),
-          h('td', { class: 'muted' }, c.vence_at ? fecha(c.vence_at) : 'No vence'),
-          h('td', null, !c.activo ? h('span', { class: 'badge' }, 'Desactivado') : vencido ? h('span', { class: 'badge rojo' }, 'Vencido') : agotado ? h('span', { class: 'badge ambar' }, 'Agotado') : h('span', { class: 'badge verde' }, 'Vigente')),
-          h('td', { class: 'der' },
-            h('button', { class: 'chico', onclick: () => copiarTexto(invitacion(c)) }, icono('copiar'), 'Invitación'), ' ',
-            h('button', { class: 'chico' + (c.activo ? ' peligro' : ''), onclick: async () => {
-              try { ok(await sb.from('crumb_codigos_docente').update({ activo: !c.activo }).eq('codigo', c.codigo)); recargar(); } catch (e) { avisarError(e); }
-            } }, c.activo ? 'Desactivar' : 'Activar')));
-      })))))
-      : h('div', { class: 'card' }, vacio('candado', 'Todavía no creaste códigos para docentes.')));
+    h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Los docentes son los de Planillas: sus roles y pausas se manejan en Planillas → Usuarios. Para borrar la cuenta de un alumno: Supabase → Authentication → Users.')));
 }
 
 async function clases(cont) {
@@ -138,7 +94,6 @@ async function config(cont) {
     campo('Solo emails de este dominio (opcional)', { name: 'dominio', value: c.dominio_alumnos || '', placeholder: 'colegiosannicolas.edu.ar' },
       h('span', { class: 'ayuda', style: { display: 'block', marginTop: '6px', fontWeight: 400 } }, 'Si lo completás, solo se registran alumnos con un email que termine en @ese-dominio.')),
     campo('Mensajes a Crumb IA por alumno por día', { name: 'limite', type: 'number', min: 0, max: 500, value: c.limite_mensajes_dia }),
-    h('p', { class: 'muted', style: { marginBottom: '12px' } }, `Superadmin: ${c.superadmin_email}`),
     h('button', { type: 'submit', class: 'pri' }, 'Guardar'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

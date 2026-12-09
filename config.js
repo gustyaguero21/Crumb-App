@@ -6,10 +6,10 @@
 //  "service_role" / "secret" de Supabase.
 // =====================================================================
 window.CRUMB_CONFIG = {
-  // Supabase → Project Settings → API (o "Connect")
-  SUPABASE_URL: "https://prbcaccrdjfebzsqdofy.supabase.co",
+  // Es el MISMO proyecto de Supabase que usa Planillas (Project Settings → API Keys)
+  SUPABASE_URL: "https://tawsjxtgbdraqdqucmtp.supabase.co",
   // La "anon public" (empieza con eyJ...) o la "publishable" (sb_publishable_...)
-  SUPABASE_KEY: "sb_publishable_-p1ycMUcg7n5kgU-oybNGQ_jRDvmnav",
+  SUPABASE_KEY: "sb_publishable_qgy5gu7FvWhJROm5UT_Qag_gT7c42aN",
 
   // Botón "Volver a Planillas" (dejalo vacío "" para ocultarlo)
   PLANILLAS_URL: "https://gustyaguero21.github.io/planillas-san-nicolas/",

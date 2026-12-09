@@ -56,25 +56,25 @@ export function mostrarIngreso(app, { error } = {}) {
     const err = h('p', { class: 'err' });
     const resultado = h('div', { class: 'resultado-codigo' });
     let validado = null;
-    const inputCodigo = h('input', { name: 'codigo', class: 'input-codigo', autocomplete: 'off', placeholder: 'ABC-123', maxlength: 12 });
+    const inputCodigo = h('input', { name: 'codigo', required: true, class: 'input-codigo', autocomplete: 'off', placeholder: 'ABC-123', maxlength: 12 });
     const inputEmail = h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email', inputmode: 'email' });
     const revisar = async () => {
       validado = null;
       vaciar(resultado);
       const codigo = inputCodigo.value.trim();
       const email = inputEmail.value.trim();
-      if (codigo.replace(/[^a-z0-9]/gi, '').length < 6 && !email) return;
+      if (!codigo) return;
       const { data } = await sb.rpc('crumb_validar_codigo', { p_codigo: codigo, p_email: email || null });
       if (data?.tipo === 'alumno') { validado = data; vaciar(resultado, h('div', { class: 'ok-msg' }, `Te vas a unir a ${data.clase}${data.curso ? ' · ' + data.curso : ''} como alumno.`)); }
-      else if (data?.tipo === 'docente') { validado = data; vaciar(resultado, h('div', { class: 'ok-msg' }, 'Código de docente válido.')); }
-      else if (data?.tipo === 'superadmin') { validado = data; vaciar(resultado, h('div', { class: 'ok-msg' }, 'Cuenta de administrador.')); }
-      else if (data?.error && codigo) vaciar(resultado, h('div', { class: 'aviso' }, data.error));
+      else if (data?.tipo === 'docente') { validado = data; vaciar(resultado, h('div', { class: 'ok-msg' }, 'Código de invitación docente: la cuenta sirve para Crumb y para Planillas.')); }
+      else if (data?.error) vaciar(resultado, h('div', { class: 'aviso' }, data.error));
     };
     inputCodigo.addEventListener('change', revisar);
     inputEmail.addEventListener('change', revisar);
 
     const form = h('form', null,
-      h('label', { class: 'campo' }, 'Código que te dio tu profe (o tu código de docente)', inputCodigo),
+      h('p', { class: 'info', style: { marginBottom: '12px' } }, 'Docentes: entren con su email y contraseña de Planillas, no hace falta crear otra cuenta.'),
+      h('label', { class: 'campo' }, 'Código de la clase (te lo da tu profe)', inputCodigo),
       resultado,
       h('div', { class: 'dos-campos' },
         campo('Nombre', { name: 'nombre', required: true, maxlength: 80, autocomplete: 'given-name' }),

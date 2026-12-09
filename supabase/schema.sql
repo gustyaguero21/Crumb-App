@@ -1,11 +1,14 @@
 -- =====================================================================
 --  CRUMB · Plataforma educativa del Colegio San Nicolás
---  Base de datos completa. Se corre UNA vez en un proyecto de Supabase
---  nuevo: SQL Editor → New query → pegar todo → Run.
---  Se puede volver a correr: no borra datos (usa "if not exists").
+--  Se corre en el MISMO proyecto de Supabase que Planillas, DESPUÉS del
+--  supabase.sql de Planillas: SQL Editor → New query → pegar todo → Run.
+--  Se puede volver a correr: no borra datos.
 --
---  ANTES DE CORRER: cambiá el email de la línea marcada con  <<<  por el
---  tuyo. Esa cuenta queda como superadmin al registrarse.
+--  · Los docentes son los de Planillas (tabla profesores): entran a Crumb
+--    con el mismo email y contraseña. El superadmin de Planillas es el
+--    superadmin de Crumb.
+--  · Los alumnos crean su cuenta con el código de una clase de Crumb y
+--    NO pueden ver nada de Planillas.
 -- =====================================================================
 
 create schema if not exists extensions;
@@ -17,16 +20,13 @@ set search_path = public, extensions;
 -- ---------------------------------------------------------------------
 create table if not exists public.crumb_config (
   id int primary key default 1 check (id = 1),
-  superadmin_email text not null,
   registro_alumnos_abierto boolean not null default true,
   dominio_alumnos text,                       -- ej: 'colegiosannicolas.edu.ar' (vacío = cualquiera)
   limite_mensajes_dia int not null default 30 check (limite_mensajes_dia between 0 and 500),
   actualizado_at timestamptz not null default now()
 );
 
-insert into public.crumb_config (id, superadmin_email)
-values (1, lower('CAMBIAR-POR-TU-EMAIL@ejemplo.com'))          -- <<<  TU EMAIL
-on conflict (id) do nothing;
+insert into public.crumb_config (id) values (1) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
 --  Perfiles (uno por cuenta)
@@ -41,18 +41,6 @@ create table if not exists public.crumb_perfiles (
   creado_at timestamptz not null default now()
 );
 
--- Códigos para que los docentes creen su cuenta
-create table if not exists public.crumb_codigos_docente (
-  codigo text primary key check (codigo ~ '^[A-Z0-9]{8}$'),
-  descripcion text check (char_length(descripcion) <= 120),
-  usos int not null default 0,
-  usos_max int check (usos_max is null or usos_max > 0),
-  vence_at timestamptz,
-  activo boolean not null default true,
-  creado_por uuid references public.crumb_perfiles (id) on delete set null,
-  creado_at timestamptz not null default now()
-);
-
 -- ---------------------------------------------------------------------
 --  Clases
 -- ---------------------------------------------------------------------
@@ -62,7 +50,7 @@ create table if not exists public.crumb_clases (
   curso text not null default '' check (char_length(curso) <= 40),
   descripcion text not null default '' check (char_length(descripcion) <= 400),
   codigo text not null unique check (codigo ~ '^[A-Z0-9]{6}$'),
-  docente_id uuid not null references public.crumb_perfiles (id),
+  docente_id uuid references public.crumb_perfiles (id) on delete set null,
   nivel_ayuda text not null default 'migajitas' check (nivel_ayuda in ('preguntas', 'migajitas', 'ejemplos')),
   max_migajitas int not null default 3 check (max_migajitas between 1 and 6),
   color text not null default '#003794' check (color ~ '^#[0-9a-fA-F]{6}$'),
@@ -268,27 +256,54 @@ begin
 end $$;
 
 -- =====================================================================
---  Registro de cuentas: hace falta un código (de clase o docente)
+--  Docentes: se copian solos desde la tabla profesores de Planillas
 -- =====================================================================
+create or replace function public.crumb_desde_profesor() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into crumb_perfiles (id, email, nombre, apellido, rol, activo)
+  values (new.id, lower(coalesce(new.email, '')),
+          left(coalesce(nullif(trim(new.nombre), ''), nullif(split_part(coalesce(new.email, ''), '@', 1), ''), 'Docente'), 80),
+          left(coalesce(trim(new.apellido), ''), 80),
+          case when new.rol = 'superadmin' then 'superadmin' else 'docente' end,
+          coalesce(new.activo, true))
+  on conflict (id) do update set
+    email = excluded.email, nombre = excluded.nombre, apellido = excluded.apellido,
+    rol = excluded.rol, activo = excluded.activo;
+  return new;
+end $$;
+drop trigger if exists crumb_desde_profesor on public.profesores;
+create trigger crumb_desde_profesor after insert or update on public.profesores
+  for each row execute function public.crumb_desde_profesor();
+
+-- Copiar ahora los docentes que ya existen
+insert into public.crumb_perfiles (id, email, nombre, apellido, rol, activo)
+select p.id, lower(coalesce(p.email, '')),
+       left(coalesce(nullif(trim(p.nombre), ''), nullif(split_part(coalesce(p.email, ''), '@', 1), ''), 'Docente'), 80),
+       left(coalesce(trim(p.apellido), ''), 80),
+       case when p.rol = 'superadmin' then 'superadmin' else 'docente' end,
+       coalesce(p.activo, true)
+from public.profesores p
+on conflict (id) do update set email = excluded.email, nombre = excluded.nombre, apellido = excluded.apellido,
+  rol = excluded.rol, activo = excluded.activo;
+
+-- =====================================================================
+--  Alumnos: se registran con el código de una clase de Crumb
+-- =====================================================================
+create or replace function public.crumb_es_codigo_clase(p_codigo text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from crumb_clases where codigo = crumb_norm_codigo(p_codigo) and not archivada)
+$$;
 
 -- Lo usa la pantalla de registro para avisar antes de crear la cuenta
 create or replace function public.crumb_validar_codigo(p_codigo text, p_email text default null)
 returns json language plpgsql stable security definer set search_path = public as $$
 declare
-  c text := crumb_norm_codigo(p_codigo);
   cfg crumb_config;
   cl crumb_clases;
 begin
   select * into cfg from crumb_config where id = 1;
-  if p_email is not null and lower(p_email) = cfg.superadmin_email then
-    return json_build_object('tipo', 'superadmin');
-  end if;
-  if exists (select 1 from crumb_codigos_docente d where d.codigo = c and d.activo
-             and (d.vence_at is null or d.vence_at > now())
-             and (d.usos_max is null or d.usos < d.usos_max)) then
-    return json_build_object('tipo', 'docente');
-  end if;
-  select * into cl from crumb_clases where codigo = c and not archivada;
+  select * into cl from crumb_clases where codigo = crumb_norm_codigo(p_codigo) and not archivada;
   if found then
     if not cfg.registro_alumnos_abierto then
       return json_build_object('tipo', null, 'error', 'El registro de alumnos está cerrado.');
@@ -298,6 +313,9 @@ begin
       return json_build_object('tipo', null, 'error', 'Usá tu email del colegio (@' || cfg.dominio_alumnos || ').');
     end if;
     return json_build_object('tipo', 'alumno', 'clase', cl.nombre, 'curso', cl.curso);
+  end if;
+  if public.codigo_vigente(p_codigo) is not null then
+    return json_build_object('tipo', 'docente');
   end if;
   return json_build_object('tipo', null, 'error', 'El código no existe o ya no está vigente.');
 end $$;
@@ -312,40 +330,70 @@ declare
   cfg crumb_config;
   v_clase uuid;
 begin
-  if v_nombre = '' then v_nombre := split_part(new.email, '@', 1); end if;
-  select * into cfg from crumb_config where id = 1;
-
-  if lower(new.email) = cfg.superadmin_email then
-    insert into crumb_perfiles (id, email, nombre, apellido, rol)
-    values (new.id, lower(new.email), v_nombre, v_apellido, 'superadmin');
-    return new;
-  end if;
-
-  update crumb_codigos_docente d set usos = usos + 1
-  where d.codigo = c and d.activo and (d.vence_at is null or d.vence_at > now())
-    and (d.usos_max is null or d.usos < d.usos_max);
-  if found then
-    insert into crumb_perfiles (id, email, nombre, apellido, rol)
-    values (new.id, lower(new.email), v_nombre, v_apellido, 'docente');
-    return new;
-  end if;
-
+  -- Código de Planillas (docente): ya lo atendió el trigger de Planillas
+  if exists (select 1 from profesores where id = new.id) then return new; end if;
   select id into v_clase from crumb_clases where codigo = c and not archivada;
-  if v_clase is not null and cfg.registro_alumnos_abierto
-     and (coalesce(cfg.dominio_alumnos, '') = ''
-          or lower(split_part(new.email, '@', 2)) = lower(cfg.dominio_alumnos)) then
-    insert into crumb_perfiles (id, email, nombre, apellido, rol)
-    values (new.id, lower(new.email), v_nombre, v_apellido, 'alumno');
-    insert into crumb_miembros (clase_id, usuario_id, rol) values (v_clase, new.id, 'alumno');
-    return new;
+  if v_clase is null then return new; end if;
+  select * into cfg from crumb_config where id = 1;
+  if not cfg.registro_alumnos_abierto then
+    raise exception 'El registro de alumnos está cerrado';
   end if;
-
-  raise exception 'Código de registro inválido';
+  if coalesce(cfg.dominio_alumnos, '') <> '' and lower(split_part(new.email, '@', 2)) <> lower(cfg.dominio_alumnos) then
+    raise exception 'Email fuera del dominio del colegio';
+  end if;
+  if v_nombre = '' then v_nombre := split_part(new.email, '@', 1); end if;
+  insert into crumb_perfiles (id, email, nombre, apellido, rol)
+  values (new.id, lower(new.email), v_nombre, v_apellido, 'alumno');
+  insert into crumb_miembros (clase_id, usuario_id, rol) values (v_clase, new.id, 'alumno');
+  return new;
 end $$;
 
 drop trigger if exists crumb_al_registrarse on auth.users;
 create trigger crumb_al_registrarse after insert on auth.users
   for each row execute function public.crumb_al_registrarse();
+
+-- =====================================================================
+--  Cambios en Planillas para convivir con alumnos
+--  (los mismos cambios están en el supabase.sql de Planillas actualizado)
+-- =====================================================================
+-- ¿Es personal del colegio? (tiene fila activa en profesores)
+create or replace function public.es_personal()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.profesores where id = auth.uid() and activo);
+$$;
+grant execute on function public.es_personal() to authenticated;
+
+-- Alta al registrarse: el código de invitación de Planillas sigue siendo obligatorio,
+-- salvo que sea el código de una clase de Crumb (entonces es un alumno).
+create or replace function public.crear_profesor()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  cod text := upper(trim(coalesce(new.raw_user_meta_data ->> 'codigo', '')));
+  r   text := public.codigo_vigente(cod);
+  es_clase boolean := false;
+begin
+  if r is null then
+    if to_regprocedure('public.crumb_es_codigo_clase(text)') is not null then
+      execute 'select public.crumb_es_codigo_clase($1)' into es_clase using cod;
+    end if;
+    if es_clase then return new; end if;   -- alumno de Crumb: no es profesor
+    raise exception 'Código de invitación inválido o vencido';
+  end if;
+  update public.codigos set usos = usos + 1 where codigo = cod;
+  insert into public.profesores (id, nombre, apellido, dni, telefono, email, rol)
+  values (new.id, new.raw_user_meta_data ->> 'nombre', new.raw_user_meta_data ->> 'apellido',
+          new.raw_user_meta_data ->> 'dni', new.raw_user_meta_data ->> 'telefono', new.email, r)
+  on conflict (id) do nothing;
+  return new;
+end; $$;
+
+-- Los alumnos no ven la lista de profesores ni las mesas, y nadie se crea un perfil a mano
+drop policy if exists "prof_leer" on public.profesores;
+create policy "prof_leer" on public.profesores for select to authenticated
+  using (id = auth.uid() or public.es_personal());
+drop policy if exists "prof_alta" on public.profesores;
+drop policy if exists "mesas_leer" on public.mesas;
+create policy "mesas_leer" on public.mesas for select to authenticated using (public.es_personal());
 
 -- =====================================================================
 --  Acciones (RPC) que usa la app
@@ -404,19 +452,22 @@ begin
   return c;
 end $$;
 
-create or replace function public.crumb_crear_codigo_docente(p_descripcion text, p_usos_max int, p_dias int)
-returns text language plpgsql security definer set search_path = public as $$
-declare c text;
+-- Pausar o reactivar a un alumno (superadmin o administración de Planillas)
+create or replace function public.crumb_pausar_alumno(p_usuario uuid, p_pausar boolean) returns void
+language plpgsql security definer set search_path = public as $$
 begin
-  if not crumb_es_superadmin() then raise exception 'Sin permiso'; end if;
-  loop
-    c := crumb_nuevo_codigo(8);
-    exit when not exists (select 1 from crumb_codigos_docente where codigo = c);
-  end loop;
-  insert into crumb_codigos_docente (codigo, descripcion, usos_max, vence_at, creado_por)
-  values (c, nullif(trim(p_descripcion), ''), p_usos_max,
-          case when p_dias is null then null else now() + make_interval(days => p_dias) end, auth.uid());
-  return c;
+  if not (crumb_es_superadmin() or public.es_admin()) then raise exception 'Sin permiso'; end if;
+  if not exists (select 1 from crumb_perfiles where id = p_usuario and rol = 'alumno') then
+    raise exception 'Desde Crumb solo se pausan alumnos. El personal se gestiona en Planillas.';
+  end if;
+  update crumb_perfiles set activo = not p_pausar where id = p_usuario;
+  update auth.users set banned_until = case when p_pausar then now() + interval '100 years' else null end where id = p_usuario;
+  if p_pausar then
+    begin
+      delete from auth.sessions where user_id = p_usuario;
+    exception when undefined_table then null;
+    end;
+  end if;
 end $$;
 
 -- El alumno abre una tarea: devuelve su trabajo (lo crea si no existe)
@@ -558,7 +609,6 @@ $$;
 -- =====================================================================
 alter table public.crumb_config enable row level security;
 alter table public.crumb_perfiles enable row level security;
-alter table public.crumb_codigos_docente enable row level security;
 alter table public.crumb_clases enable row level security;
 alter table public.crumb_miembros enable row level security;
 alter table public.crumb_materiales enable row level security;
@@ -587,12 +637,7 @@ create policy editar on public.crumb_config for update to authenticated
 -- Perfiles: el propio, compañeros de clase, y el superadmin todos
 create policy leer on public.crumb_perfiles for select to authenticated
   using (id = auth.uid() or crumb_es_superadmin() or crumb_comparte_clase(id));
-create policy editar_superadmin on public.crumb_perfiles for update to authenticated
-  using (crumb_es_superadmin()) with check (crumb_es_superadmin() and id <> auth.uid());
 
--- Códigos docentes: solo superadmin
-create policy todo on public.crumb_codigos_docente for all to authenticated
-  using (crumb_es_superadmin()) with check (crumb_es_superadmin());
 
 -- Clases
 create policy leer on public.crumb_clases for select to authenticated
@@ -667,7 +712,7 @@ create policy leer on public.crumb_eventos for select to authenticated
 --  Permisos de la API (columna por columna donde importa)
 -- =====================================================================
 revoke all on
-  public.crumb_config, public.crumb_perfiles, public.crumb_codigos_docente, public.crumb_clases,
+  public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
   public.crumb_chat, public.crumb_eventos
@@ -681,8 +726,6 @@ grant select on
 
 grant update (registro_alumnos_abierto, dominio_alumnos, limite_mensajes_dia, actualizado_at)
   on public.crumb_config to authenticated;
-grant update (nombre, apellido, rol, activo) on public.crumb_perfiles to authenticated;
-grant select, insert, update, delete on public.crumb_codigos_docente to authenticated;
 grant insert (nombre, curso, descripcion, docente_id, nivel_ayuda, max_migajitas, color)
   on public.crumb_clases to authenticated;
 grant update (nombre, curso, descripcion, nivel_ayuda, max_migajitas, color, archivada)
@@ -704,7 +747,7 @@ grant insert (clase_id, trabajo_id, tipo, caracteres) on public.crumb_eventos to
 grant usage, select on all sequences in schema public to authenticated;
 
 grant all on
-  public.crumb_config, public.crumb_perfiles, public.crumb_codigos_docente, public.crumb_clases,
+  public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
   public.crumb_chat, public.crumb_eventos

@@ -1,5 +1,5 @@
 // Arranque de Crumb: sesión, barra superior y rutas.
-import { sb, configurado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
+import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
 import { h, vaciar, icono, avisarError, nombreDe } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 
@@ -117,8 +117,11 @@ async function cargarPerfil() {
 
 async function iniciar() {
   if (!configurado) {
-    vaciar(app, pantallaMensaje('Falta configurar Crumb',
-      'Abrí el archivo config.js y completá SUPABASE_URL y SUPABASE_KEY con los datos de tu proyecto de Supabase.'));
+    vaciar(app, configCargado
+      ? pantallaMensaje('Falta configurar Crumb',
+        'El archivo config.js que está publicado todavía tiene los datos de ejemplo. Completá SUPABASE_URL y SUPABASE_KEY (entre comillas) y subilo de nuevo.')
+      : pantallaMensaje('No se pudo leer config.js',
+        'El archivo config.js no se encontró o tiene un error de escritura. Revisá que la URL y la clave estén entre comillas "…" y que cada línea termine con una coma.'));
     app.querySelector('button')?.remove();
     return;
   }
