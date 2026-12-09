@@ -1,0 +1,153 @@
+// Arranque de Crumb: sesión, barra superior y rutas.
+import { sb, configurado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
+import { h, vaciar, icono, avisarError, nombreDe } from './ui.js';
+import { activarIntegridad, fijarContexto } from './integridad.js';
+
+const app = document.getElementById('app');
+let limpieza = null;
+let recuperando = false;
+
+// El enlace del mail de recuperación trae "type=recovery" en la dirección
+const hashInicial = location.hash;
+if (/type=recovery/.test(hashInicial)) recuperando = true;
+const errorEnlace = (() => {
+  const m = hashInicial.match(/error_description=([^&]+)/);
+  return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : null;
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+const RUTAS = [
+  [/^\/?$/, () => import('./vistas/inicio.js')],
+  [/^\/clase\/([\w-]+)(?:\/(\w+))?$/, () => import('./vistas/clase.js')],
+  [/^\/tarea\/([\w-]+)$/, () => import('./vistas/tarea.js')],
+  [/^\/trabajo\/([\w-]+)$/, () => import('./vistas/trabajo.js')],
+  [/^\/admin(?:\/(\w+))?$/, () => import('./vistas/admin.js')],
+];
+
+export function ir(ruta) {
+  if (location.hash === '#' + ruta) mostrarRuta();
+  else location.hash = ruta;
+}
+
+function rutaActual() {
+  const r = location.hash.replace(/^#/, '');
+  return r.startsWith('/') || r === '' ? r : '/';
+}
+
+function barraSuperior() {
+  const p = estado.perfil;
+  const ruta = rutaActual();
+  const enlace = (href, texto, activo) => h('a', { href: '#' + href, class: activo ? 'act' : null }, texto);
+  const rolTexto = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' }[p.rol];
+  return h('header', { class: 'top' },
+    h('a', { class: 'marca', href: '#/' },
+      h('img', { src: 'assets/logo-crumb-128.png', alt: '' }),
+      h('span', null, 'CRUMB', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
+    h('nav', { 'aria-label': 'Principal' },
+      enlace('/', 'Mis clases', !ruta.startsWith('/admin')),
+      esSuperadmin() ? enlace('/admin', 'Administración', ruta.startsWith('/admin')) : null),
+    h('span', { class: 'sp' }),
+    config.PLANILLAS_URL && !esAlumno()
+      ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL }, icono('planillas'), 'Planillas')
+      : null,
+    h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
+    h('button', { class: 'btn-top', onclick: salir, title: 'Cerrar sesión' }, icono('salir'), 'Salir'));
+}
+
+async function salir() {
+  await sb.auth.signOut();
+  location.hash = '#/';
+}
+
+async function mostrarRuta() {
+  if (limpieza) { try { limpieza(); } catch (e) { console.warn(e); } limpieza = null; }
+  fijarContexto(null, null);
+  window.scrollTo(0, 0);
+
+  if (recuperando) {
+    const { mostrarNuevaContrasena } = await import('./vistas/ingreso.js');
+    mostrarNuevaContrasena(app, () => { recuperando = false; history.replaceState(null, '', location.pathname + '#/'); mostrarRuta(); });
+    return;
+  }
+  if (!estado.usuario) {
+    const { mostrarIngreso } = await import('./vistas/ingreso.js');
+    mostrarIngreso(app, { error: errorEnlace });
+    return;
+  }
+  if (!estado.perfil) {
+    vaciar(app, pantallaMensaje('No encontramos tu perfil',
+      'Tu cuenta existe pero no tiene perfil en Crumb. Avisale al administrador.'));
+    return;
+  }
+  if (!estado.perfil.activo) {
+    vaciar(app, pantallaMensaje('Tu cuenta está pausada', 'Hablá con el administrador del colegio para reactivarla.'));
+    return;
+  }
+
+  const ruta = rutaActual();
+  const encontrada = RUTAS.find(([re]) => re.test(ruta));
+  if (!encontrada) { location.hash = '#/'; return; }
+  const params = ruta.match(encontrada[0]).slice(1);
+  const main = h('main', { class: 'pagina' });
+  vaciar(app, barraSuperior(), main);
+  try {
+    const modulo = await encontrada[1]();
+    limpieza = (await modulo.render(main, params)) || null;
+  } catch (e) {
+    avisarError(e);
+    vaciar(main, h('div', { class: 'card' }, h('h2', null, 'No se pudo abrir esta página'),
+      h('p', { class: 'muted', style: { margin: '8px 0 14px' } }, e.message || ''), h('a', { class: 'btn', href: '#/' }, 'Volver al inicio')));
+  }
+}
+
+function pantallaMensaje(titulo, texto) {
+  return h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso' },
+    h('div', { class: 'logos' }, h('img', { src: 'assets/logo-crumb-128.png', alt: 'Crumb' })),
+    h('h1', null, titulo), h('p', { class: 'muted', style: { textAlign: 'center', margin: '10px 0 16px' } }, texto),
+    h('button', { class: 'pri', style: { width: '100%' }, onclick: salir }, 'Salir')));
+}
+
+async function cargarPerfil() {
+  if (!estado.usuario) { estado.perfil = null; return; }
+  estado.perfil = ok(await sb.from('crumb_perfiles').select('*').eq('id', estado.usuario.id).maybeSingle());
+}
+
+async function iniciar() {
+  if (!configurado) {
+    vaciar(app, pantallaMensaje('Falta configurar Crumb',
+      'Abrí el archivo config.js y completá SUPABASE_URL y SUPABASE_KEY con los datos de tu proyecto de Supabase.'));
+    app.querySelector('button')?.remove();
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  estado.usuario = data.session?.user || null;
+  try { await cargarPerfil(); } catch (e) { avisarError(e); }
+  activarIntegridad(esAlumno());
+  if (/access_token|error_description/.test(location.hash) && !recuperando) {
+    history.replaceState(null, '', location.pathname + '#/');
+  }
+
+  sb.auth.onAuthStateChange(async (evento, sesion) => {
+    if (evento === 'PASSWORD_RECOVERY') { recuperando = true; estado.usuario = sesion?.user || null; mostrarRuta(); return; }
+    if (evento === 'TOKEN_REFRESHED' || evento === 'INITIAL_SESSION') return;
+    const antes = estado.usuario?.id;
+    estado.usuario = sesion?.user || null;
+    if (antes === estado.usuario?.id && evento !== 'USER_UPDATED') return;
+    setTimeout(async () => {   // fuera del callback, como recomienda Supabase
+      try { await cargarPerfil(); } catch (e) { avisarError(e); }
+      activarIntegridad(esAlumno());
+      mostrarRuta();
+    }, 0);
+  });
+
+  window.addEventListener('hashchange', () => {
+    if (/access_token|error_description/.test(location.hash)) return;
+    mostrarRuta();
+  });
+  mostrarRuta();
+}
+
+iniciar().catch(avisarError);

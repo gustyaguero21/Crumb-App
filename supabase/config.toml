@@ -1,0 +1,7 @@
+# Solo hace falta si publicás las funciones con la Supabase CLI.
+# Las funciones revisan la sesión del usuario por su cuenta.
+[functions.crumb-ia]
+verify_jwt = false
+
+[functions.crumb-indexar]
+verify_jwt = false

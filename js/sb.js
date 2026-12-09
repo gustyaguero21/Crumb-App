@@ -1,0 +1,72 @@
+// Conexión con Supabase. Los datos salen de config.js.
+const cfg = window.CRUMB_CONFIG || {};
+
+export const config = cfg;
+export const configurado = Boolean(
+  cfg.SUPABASE_URL && cfg.SUPABASE_KEY &&
+  !cfg.SUPABASE_URL.includes('TU-PROYECTO') && !cfg.SUPABASE_KEY.includes('PEGAR')
+);
+
+export const sb = configurado
+  ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'crumb-sesion' },
+    })
+  : null;
+
+/** Estado compartido de la sesión */
+export const estado = { usuario: null, perfil: null };
+
+export const esAlumno = () => estado.perfil?.rol === 'alumno';
+export const esDocente = () => ['docente', 'superadmin'].includes(estado.perfil?.rol);
+export const esSuperadmin = () => estado.perfil?.rol === 'superadmin';
+
+const TRADUCCIONES = [
+  [/invalid login credentials/i, 'Email o contraseña incorrectos.'],
+  [/email not confirmed/i, 'Todavía no confirmaste tu email. Buscá el correo de Crumb (mirá también en spam).'],
+  [/user already registered|already been registered/i, 'Ya existe una cuenta con ese email. Probá ingresar o recuperar la contraseña.'],
+  [/database error saving new user/i, 'El código de registro no es válido o ya no está vigente.'],
+  [/password should be at least|weak.?password/i, 'La contraseña es muy corta o muy fácil. Usá al menos 8 caracteres.'],
+  [/rate limit|too many|over_email_send_rate_limit/i, 'Se hicieron demasiados intentos. Esperá unos minutos y probá de nuevo.'],
+  [/failed to fetch|network/i, 'No hay conexión con el servidor. Revisá tu internet.'],
+  [/jwt expired|invalid jwt/i, 'Tu sesión venció. Volvé a ingresar.'],
+  [/permission denied|row-level security/i, 'No tenés permiso para hacer eso.'],
+  [/same.?password|different from the old/i, 'La contraseña nueva tiene que ser distinta de la anterior.'],
+];
+
+export function traducir(error) {
+  const msg = error?.message || String(error || '');
+  for (const [re, txt] of TRADUCCIONES) if (re.test(msg)) return new Error(txt);
+  return new Error(msg || 'Algo salió mal.');
+}
+
+/** Devuelve data o tira un error en castellano */
+export function ok({ data, error }) {
+  if (error) throw traducir(error);
+  return data;
+}
+
+export async function rpc(nombre, args) {
+  return ok(await sb.rpc(nombre, args));
+}
+
+/** Llama a una Edge Function y devuelve el JSON (o tira el error que mandó la función) */
+export async function funcion(nombre, cuerpo) {
+  const { data, error } = await sb.functions.invoke(nombre, { body: cuerpo });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
+    throw traducir({ message: msg });
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+/** Lee todas las filas de una consulta paginando de a 1000 */
+export async function todas(consulta) {
+  const salida = [];
+  for (let desde = 0; ; desde += 1000) {
+    const lote = ok(await consulta().range(desde, desde + 999));
+    salida.push(...lote);
+    if (lote.length < 1000) return salida;
+  }
+}

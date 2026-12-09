@@ -1,0 +1,752 @@
+-- =====================================================================
+--  CRUMB · Plataforma educativa del Colegio San Nicolás
+--  Base de datos completa. Se corre UNA vez en un proyecto de Supabase
+--  nuevo: SQL Editor → New query → pegar todo → Run.
+--  Se puede volver a correr: no borra datos (usa "if not exists").
+--
+--  ANTES DE CORRER: cambiá el email de la línea marcada con  <<<  por el
+--  tuyo. Esa cuenta queda como superadmin al registrarse.
+-- =====================================================================
+
+create schema if not exists extensions;
+create extension if not exists vector with schema extensions;
+set search_path = public, extensions;
+
+-- ---------------------------------------------------------------------
+--  Configuración general (una sola fila)
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_config (
+  id int primary key default 1 check (id = 1),
+  superadmin_email text not null,
+  registro_alumnos_abierto boolean not null default true,
+  dominio_alumnos text,                       -- ej: 'colegiosannicolas.edu.ar' (vacío = cualquiera)
+  limite_mensajes_dia int not null default 30 check (limite_mensajes_dia between 0 and 500),
+  actualizado_at timestamptz not null default now()
+);
+
+insert into public.crumb_config (id, superadmin_email)
+values (1, lower('CAMBIAR-POR-TU-EMAIL@ejemplo.com'))          -- <<<  TU EMAIL
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------
+--  Perfiles (uno por cuenta)
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_perfiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  email text not null,
+  nombre text not null check (char_length(nombre) between 1 and 80),
+  apellido text not null default '' check (char_length(apellido) <= 80),
+  rol text not null check (rol in ('superadmin', 'docente', 'alumno')),
+  activo boolean not null default true,
+  creado_at timestamptz not null default now()
+);
+
+-- Códigos para que los docentes creen su cuenta
+create table if not exists public.crumb_codigos_docente (
+  codigo text primary key check (codigo ~ '^[A-Z0-9]{8}$'),
+  descripcion text check (char_length(descripcion) <= 120),
+  usos int not null default 0,
+  usos_max int check (usos_max is null or usos_max > 0),
+  vence_at timestamptz,
+  activo boolean not null default true,
+  creado_por uuid references public.crumb_perfiles (id) on delete set null,
+  creado_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------
+--  Clases
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_clases (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null check (char_length(nombre) between 1 and 80),
+  curso text not null default '' check (char_length(curso) <= 40),
+  descripcion text not null default '' check (char_length(descripcion) <= 400),
+  codigo text not null unique check (codigo ~ '^[A-Z0-9]{6}$'),
+  docente_id uuid not null references public.crumb_perfiles (id),
+  nivel_ayuda text not null default 'migajitas' check (nivel_ayuda in ('preguntas', 'migajitas', 'ejemplos')),
+  max_migajitas int not null default 3 check (max_migajitas between 1 and 6),
+  color text not null default '#003794' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  archivada boolean not null default false,
+  creado_at timestamptz not null default now()
+);
+
+create table if not exists public.crumb_miembros (
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  usuario_id uuid not null references public.crumb_perfiles (id) on delete cascade,
+  rol text not null check (rol in ('docente', 'alumno')),
+  unido_at timestamptz not null default now(),
+  primary key (clase_id, usuario_id)
+);
+create index if not exists crumb_miembros_usuario on public.crumb_miembros (usuario_id);
+
+-- ---------------------------------------------------------------------
+--  Material del docente y fragmentos para la IA
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_materiales (
+  id uuid primary key default gen_random_uuid(),
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  titulo text not null check (char_length(titulo) between 1 and 160),
+  tipo text not null check (tipo in ('archivo', 'link')),
+  storage_path text,
+  url text check (url is null or url ~* '^https://'),
+  mime text,
+  tamano bigint,
+  usar_en_ia boolean not null default true,
+  estado_ia text not null default 'pendiente'
+    check (estado_ia in ('pendiente', 'procesando', 'listo', 'error', 'no_aplica')),
+  error_ia text,
+  subido_por uuid references public.crumb_perfiles (id) on delete set null,
+  creado_at timestamptz not null default now(),
+  check ((tipo = 'archivo' and storage_path is not null) or (tipo = 'link' and url is not null))
+);
+create index if not exists crumb_materiales_clase on public.crumb_materiales (clase_id);
+
+-- 768 dimensiones: gemini-embedding-001 con outputDimensionality=768
+-- (si usás otro modelo de embeddings, tiene que devolver 768 números).
+create table if not exists public.crumb_fragmentos (
+  id bigserial primary key,
+  material_id uuid not null references public.crumb_materiales (id) on delete cascade,
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  orden int not null,
+  contenido text not null,
+  embedding vector(768)
+);
+create index if not exists crumb_fragmentos_clase on public.crumb_fragmentos (clase_id);
+create index if not exists crumb_fragmentos_emb on public.crumb_fragmentos
+  using hnsw (embedding vector_cosine_ops);
+
+-- ---------------------------------------------------------------------
+--  Tareas y trabajos (documentos / presentaciones de los alumnos)
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_tareas (
+  id uuid primary key default gen_random_uuid(),
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  titulo text not null check (char_length(titulo) between 1 and 160),
+  consigna text not null default '' check (char_length(consigna) <= 4000),
+  tipo text not null check (tipo in ('documento', 'presentacion')),
+  modo text not null default 'individual' check (modo in ('individual', 'grupal')),
+  max_integrantes int not null default 4 check (max_integrantes between 1 and 10),
+  permite_canva boolean not null default true,
+  vence_at timestamptz,
+  creado_por uuid references public.crumb_perfiles (id) on delete set null,
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_tareas_clase on public.crumb_tareas (clase_id);
+
+create table if not exists public.crumb_trabajos (
+  id uuid primary key default gen_random_uuid(),
+  tarea_id uuid not null references public.crumb_tareas (id) on delete cascade,
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  titulo text not null check (char_length(titulo) between 1 and 160),
+  estado text not null default 'borrador' check (estado in ('borrador', 'entregado', 'devuelto')),
+  canva_url text check (canva_url is null or canva_url ~* '^https://([a-z0-9-]+\.)*canva\.(com|link)/'),
+  entregado_at timestamptz,
+  devolucion text check (char_length(devolucion) <= 4000),
+  nota text check (char_length(nota) <= 20),
+  creado_por uuid references public.crumb_perfiles (id) on delete set null,
+  creado_at timestamptz not null default now(),
+  actualizado_at timestamptz not null default now()
+);
+create index if not exists crumb_trabajos_tarea on public.crumb_trabajos (tarea_id);
+
+create table if not exists public.crumb_trabajo_miembros (
+  trabajo_id uuid not null references public.crumb_trabajos (id) on delete cascade,
+  usuario_id uuid not null references public.crumb_perfiles (id) on delete cascade,
+  tarea_id uuid not null references public.crumb_tareas (id) on delete cascade,
+  primary key (trabajo_id, usuario_id),
+  unique (tarea_id, usuario_id)              -- un alumno, un trabajo por tarea
+);
+
+-- Cambios del editor colaborativo (Yjs). Se compactan solos.
+create table if not exists public.crumb_doc_cambios (
+  id bigserial primary key,
+  trabajo_id uuid not null references public.crumb_trabajos (id) on delete cascade,
+  cambio text not null check (char_length(cambio) <= 3000000),   -- base64
+  autor uuid default auth.uid(),
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_doc_cambios_trabajo on public.crumb_doc_cambios (trabajo_id, id);
+
+-- ---------------------------------------------------------------------
+--  Chat con Crumb IA e integridad
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_chat (
+  id bigserial primary key,
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  usuario_id uuid not null references public.crumb_perfiles (id) on delete cascade,
+  trabajo_id uuid references public.crumb_trabajos (id) on delete set null,
+  autor text not null check (autor in ('alumno', 'crumb')),
+  contenido text not null check (char_length(contenido) <= 8000),
+  fuentes jsonb,
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_chat_usuario on public.crumb_chat (usuario_id, creado_at);
+create index if not exists crumb_chat_clase on public.crumb_chat (clase_id, creado_at);
+
+create table if not exists public.crumb_eventos (
+  id bigserial primary key,
+  clase_id uuid not null references public.crumb_clases (id) on delete cascade,
+  trabajo_id uuid references public.crumb_trabajos (id) on delete set null,
+  usuario_id uuid not null default auth.uid() references public.crumb_perfiles (id) on delete cascade,
+  tipo text not null check (tipo in ('pegar', 'copiar', 'cortar', 'soltar')),
+  caracteres int check (caracteres >= 0),
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_eventos_clase on public.crumb_eventos (clase_id, creado_at);
+
+-- =====================================================================
+--  Funciones auxiliares (security definer: leen sin pasar por RLS)
+-- =====================================================================
+create or replace function public.crumb_rol() returns text
+language sql stable security definer set search_path = public as $$
+  select rol from crumb_perfiles where id = auth.uid() and activo
+$$;
+
+create or replace function public.crumb_es_superadmin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(crumb_rol() = 'superadmin', false)
+$$;
+
+create or replace function public.crumb_es_miembro(p_clase uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_es_superadmin() or exists (
+    select 1 from crumb_miembros m join crumb_perfiles p on p.id = m.usuario_id
+    where m.clase_id = p_clase and m.usuario_id = auth.uid() and p.activo)
+$$;
+
+create or replace function public.crumb_es_docente_de(p_clase uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_es_superadmin() or exists (
+    select 1 from crumb_miembros m join crumb_perfiles p on p.id = m.usuario_id
+    where m.clase_id = p_clase and m.usuario_id = auth.uid() and m.rol = 'docente' and p.activo)
+$$;
+
+create or replace function public.crumb_es_del_trabajo(p_trabajo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from crumb_trabajo_miembros tm join crumb_perfiles p on p.id = tm.usuario_id
+    where tm.trabajo_id = p_trabajo and tm.usuario_id = auth.uid() and p.activo)
+$$;
+
+create or replace function public.crumb_puede_ver_trabajo(p_trabajo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_es_del_trabajo(p_trabajo) or exists (
+    select 1 from crumb_trabajos t where t.id = p_trabajo and crumb_es_docente_de(t.clase_id))
+$$;
+
+create or replace function public.crumb_comparte_clase(p_usuario uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from crumb_miembros a join crumb_miembros b on a.clase_id = b.clase_id
+    where a.usuario_id = auth.uid() and b.usuario_id = p_usuario)
+$$;
+
+-- Para las reglas de Storage: la carpeta es el id de la clase (texto)
+create or replace function public.crumb_clase_de_ruta(p_nombre text) returns uuid
+language plpgsql immutable as $$
+begin
+  return split_part(p_nombre, '/', 1)::uuid;
+exception when others then
+  return null;
+end $$;
+
+create or replace function public.crumb_norm_codigo(p text) returns text
+language sql immutable as $$
+  select upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g'))
+$$;
+
+create or replace function public.crumb_nuevo_codigo(p_largo int) returns text
+language plpgsql volatile as $$
+declare
+  abc constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  r text := '';
+begin
+  for i in 1..p_largo loop
+    r := r || substr(abc, 1 + floor(random() * length(abc))::int, 1);
+  end loop;
+  return r;
+end $$;
+
+-- =====================================================================
+--  Registro de cuentas: hace falta un código (de clase o docente)
+-- =====================================================================
+
+-- Lo usa la pantalla de registro para avisar antes de crear la cuenta
+create or replace function public.crumb_validar_codigo(p_codigo text, p_email text default null)
+returns json language plpgsql stable security definer set search_path = public as $$
+declare
+  c text := crumb_norm_codigo(p_codigo);
+  cfg crumb_config;
+  cl crumb_clases;
+begin
+  select * into cfg from crumb_config where id = 1;
+  if p_email is not null and lower(p_email) = cfg.superadmin_email then
+    return json_build_object('tipo', 'superadmin');
+  end if;
+  if exists (select 1 from crumb_codigos_docente d where d.codigo = c and d.activo
+             and (d.vence_at is null or d.vence_at > now())
+             and (d.usos_max is null or d.usos < d.usos_max)) then
+    return json_build_object('tipo', 'docente');
+  end if;
+  select * into cl from crumb_clases where codigo = c and not archivada;
+  if found then
+    if not cfg.registro_alumnos_abierto then
+      return json_build_object('tipo', null, 'error', 'El registro de alumnos está cerrado.');
+    end if;
+    if coalesce(cfg.dominio_alumnos, '') <> '' and p_email is not null
+       and lower(split_part(p_email, '@', 2)) <> lower(cfg.dominio_alumnos) then
+      return json_build_object('tipo', null, 'error', 'Usá tu email del colegio (@' || cfg.dominio_alumnos || ').');
+    end if;
+    return json_build_object('tipo', 'alumno', 'clase', cl.nombre, 'curso', cl.curso);
+  end if;
+  return json_build_object('tipo', null, 'error', 'El código no existe o ya no está vigente.');
+end $$;
+
+create or replace function public.crumb_al_registrarse() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  meta jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  c text := crumb_norm_codigo(meta ->> 'codigo');
+  v_nombre text := left(trim(coalesce(meta ->> 'nombre', '')), 80);
+  v_apellido text := left(trim(coalesce(meta ->> 'apellido', '')), 80);
+  cfg crumb_config;
+  v_clase uuid;
+begin
+  if v_nombre = '' then v_nombre := split_part(new.email, '@', 1); end if;
+  select * into cfg from crumb_config where id = 1;
+
+  if lower(new.email) = cfg.superadmin_email then
+    insert into crumb_perfiles (id, email, nombre, apellido, rol)
+    values (new.id, lower(new.email), v_nombre, v_apellido, 'superadmin');
+    return new;
+  end if;
+
+  update crumb_codigos_docente d set usos = usos + 1
+  where d.codigo = c and d.activo and (d.vence_at is null or d.vence_at > now())
+    and (d.usos_max is null or d.usos < d.usos_max);
+  if found then
+    insert into crumb_perfiles (id, email, nombre, apellido, rol)
+    values (new.id, lower(new.email), v_nombre, v_apellido, 'docente');
+    return new;
+  end if;
+
+  select id into v_clase from crumb_clases where codigo = c and not archivada;
+  if v_clase is not null and cfg.registro_alumnos_abierto
+     and (coalesce(cfg.dominio_alumnos, '') = ''
+          or lower(split_part(new.email, '@', 2)) = lower(cfg.dominio_alumnos)) then
+    insert into crumb_perfiles (id, email, nombre, apellido, rol)
+    values (new.id, lower(new.email), v_nombre, v_apellido, 'alumno');
+    insert into crumb_miembros (clase_id, usuario_id, rol) values (v_clase, new.id, 'alumno');
+    return new;
+  end if;
+
+  raise exception 'Código de registro inválido';
+end $$;
+
+drop trigger if exists crumb_al_registrarse on auth.users;
+create trigger crumb_al_registrarse after insert on auth.users
+  for each row execute function public.crumb_al_registrarse();
+
+-- =====================================================================
+--  Acciones (RPC) que usa la app
+-- =====================================================================
+
+-- Alumno ya registrado se suma a otra clase
+create or replace function public.crumb_unirse(p_codigo text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_clase uuid;
+begin
+  if crumb_rol() is distinct from 'alumno' then raise exception 'Solo los alumnos se unen con código'; end if;
+  select id into v_clase from crumb_clases where codigo = crumb_norm_codigo(p_codigo) and not archivada;
+  if v_clase is null then raise exception 'El código no existe'; end if;
+  insert into crumb_miembros (clase_id, usuario_id, rol) values (v_clase, auth.uid(), 'alumno')
+  on conflict do nothing;
+  return v_clase;
+end $$;
+
+-- Código automático al crear una clase + el docente queda como miembro
+create or replace function public.crumb_clase_antes() returns trigger
+language plpgsql as $$
+begin
+  if new.codigo is null or new.codigo = '' then
+    loop
+      new.codigo := crumb_nuevo_codigo(6);
+      exit when not exists (select 1 from crumb_clases where codigo = new.codigo);
+    end loop;
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_clase_antes on public.crumb_clases;
+create trigger crumb_clase_antes before insert on public.crumb_clases
+  for each row execute function public.crumb_clase_antes();
+
+create or replace function public.crumb_clase_despues() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into crumb_miembros (clase_id, usuario_id, rol) values (new.id, new.docente_id, 'docente')
+  on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists crumb_clase_despues on public.crumb_clases;
+create trigger crumb_clase_despues after insert on public.crumb_clases
+  for each row execute function public.crumb_clase_despues();
+
+create or replace function public.crumb_regenerar_codigo(p_clase uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not crumb_es_docente_de(p_clase) then raise exception 'Sin permiso'; end if;
+  loop
+    c := crumb_nuevo_codigo(6);
+    exit when not exists (select 1 from crumb_clases where codigo = c);
+  end loop;
+  update crumb_clases set codigo = c where id = p_clase;
+  return c;
+end $$;
+
+create or replace function public.crumb_crear_codigo_docente(p_descripcion text, p_usos_max int, p_dias int)
+returns text language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not crumb_es_superadmin() then raise exception 'Sin permiso'; end if;
+  loop
+    c := crumb_nuevo_codigo(8);
+    exit when not exists (select 1 from crumb_codigos_docente where codigo = c);
+  end loop;
+  insert into crumb_codigos_docente (codigo, descripcion, usos_max, vence_at, creado_por)
+  values (c, nullif(trim(p_descripcion), ''), p_usos_max,
+          case when p_dias is null then null else now() + make_interval(days => p_dias) end, auth.uid());
+  return c;
+end $$;
+
+-- El alumno abre una tarea: devuelve su trabajo (lo crea si no existe)
+create or replace function public.crumb_iniciar_trabajo(p_tarea uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  t crumb_tareas;
+  v_trabajo uuid;
+  v_nombre text;
+begin
+  select * into t from crumb_tareas where id = p_tarea;
+  if not found then raise exception 'La tarea no existe'; end if;
+  if crumb_rol() is distinct from 'alumno' or not crumb_es_miembro(t.clase_id) then
+    raise exception 'Solo los alumnos de la clase pueden hacer la tarea';
+  end if;
+  select trabajo_id into v_trabajo from crumb_trabajo_miembros
+  where tarea_id = p_tarea and usuario_id = auth.uid();
+  if v_trabajo is not null then return v_trabajo; end if;
+  select trim(nombre || ' ' || apellido) into v_nombre from crumb_perfiles where id = auth.uid();
+  insert into crumb_trabajos (tarea_id, clase_id, titulo, creado_por)
+  values (p_tarea, t.clase_id, left(t.titulo || ' — ' || v_nombre, 160), auth.uid())
+  returning id into v_trabajo;
+  insert into crumb_trabajo_miembros (trabajo_id, usuario_id, tarea_id) values (v_trabajo, auth.uid(), p_tarea);
+  return v_trabajo;
+end $$;
+
+-- Sumar o quitar compañeros de un trabajo grupal
+create or replace function public.crumb_agregar_companero(p_trabajo uuid, p_usuario uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  tr crumb_trabajos;
+  t crumb_tareas;
+  n int;
+begin
+  select * into tr from crumb_trabajos where id = p_trabajo;
+  if not found or not crumb_es_del_trabajo(p_trabajo) then raise exception 'Sin permiso'; end if;
+  select * into t from crumb_tareas where id = tr.tarea_id;
+  if t.modo <> 'grupal' then raise exception 'Esta tarea es individual'; end if;
+  if tr.estado = 'entregado' then raise exception 'El trabajo ya fue entregado'; end if;
+  if not exists (select 1 from crumb_miembros where clase_id = tr.clase_id and usuario_id = p_usuario and rol = 'alumno') then
+    raise exception 'Esa persona no es alumno de la clase';
+  end if;
+  if exists (select 1 from crumb_trabajo_miembros where tarea_id = tr.tarea_id and usuario_id = p_usuario) then
+    raise exception 'Ya está en otro grupo de esta tarea';
+  end if;
+  select count(*) into n from crumb_trabajo_miembros where trabajo_id = p_trabajo;
+  if n >= t.max_integrantes then raise exception 'El grupo ya está completo'; end if;
+  insert into crumb_trabajo_miembros (trabajo_id, usuario_id, tarea_id) values (p_trabajo, p_usuario, tr.tarea_id);
+end $$;
+
+create or replace function public.crumb_quitar_companero(p_trabajo uuid, p_usuario uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tr crumb_trabajos;
+begin
+  select * into tr from crumb_trabajos where id = p_trabajo;
+  if not found or not crumb_es_del_trabajo(p_trabajo) then raise exception 'Sin permiso'; end if;
+  if tr.estado = 'entregado' then raise exception 'El trabajo ya fue entregado'; end if;
+  if (select count(*) from crumb_trabajo_miembros where trabajo_id = p_trabajo) <= 1 then
+    raise exception 'El grupo no puede quedar vacío';
+  end if;
+  delete from crumb_trabajo_miembros where trabajo_id = p_trabajo and usuario_id = p_usuario;
+end $$;
+
+create or replace function public.crumb_entregar(p_trabajo uuid, p_canva text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not crumb_es_del_trabajo(p_trabajo) then raise exception 'Sin permiso'; end if;
+  update crumb_trabajos
+  set estado = 'entregado', entregado_at = now(), actualizado_at = now(),
+      canva_url = coalesce(nullif(trim(p_canva), ''), canva_url)
+  where id = p_trabajo;
+end $$;
+
+create or replace function public.crumb_guardar_canva(p_trabajo uuid, p_canva text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not crumb_es_del_trabajo(p_trabajo) then raise exception 'Sin permiso'; end if;
+  update crumb_trabajos set canva_url = nullif(trim(p_canva), ''), actualizado_at = now()
+  where id = p_trabajo and estado <> 'entregado';
+end $$;
+
+create or replace function public.crumb_devolver(p_trabajo uuid, p_devolucion text, p_nota text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_clase uuid;
+begin
+  select clase_id into v_clase from crumb_trabajos where id = p_trabajo;
+  if v_clase is null or not crumb_es_docente_de(v_clase) then raise exception 'Sin permiso'; end if;
+  update crumb_trabajos set estado = 'devuelto', devolucion = p_devolucion, nota = p_nota, actualizado_at = now()
+  where id = p_trabajo;
+end $$;
+
+-- Compactar el historial del editor (lo llama la app sola)
+create or replace function public.crumb_compactar(p_trabajo uuid, p_estado text, p_hasta bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_nuevo bigint;
+begin
+  if not crumb_es_del_trabajo(p_trabajo) then raise exception 'Sin permiso'; end if;
+  insert into crumb_doc_cambios (trabajo_id, cambio) values (p_trabajo, p_estado) returning id into v_nuevo;
+  delete from crumb_doc_cambios where trabajo_id = p_trabajo and id <= p_hasta and id <> v_nuevo;
+end $$;
+
+-- Marca la hora del último cambio del trabajo (como mucho una vez por minuto)
+create or replace function public.crumb_doc_tocado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update crumb_trabajos set actualizado_at = now()
+  where id = new.trabajo_id and actualizado_at < now() - interval '1 minute';
+  return new;
+end $$;
+drop trigger if exists crumb_doc_tocado on public.crumb_doc_cambios;
+create trigger crumb_doc_tocado after insert on public.crumb_doc_cambios
+  for each row execute function public.crumb_doc_tocado();
+
+-- Usado por la Edge Function de Crumb IA (con service role)
+create or replace function public.crumb_buscar_fragmentos(p_clase uuid, p_embedding vector(768), p_cantidad int default 6)
+returns table (id bigint, material_id uuid, titulo text, contenido text, similitud float)
+language sql stable set search_path = public, extensions as $$
+  select f.id, f.material_id, m.titulo, f.contenido, 1 - (f.embedding <=> p_embedding) as similitud
+  from crumb_fragmentos f join crumb_materiales m on m.id = f.material_id
+  where f.clase_id = p_clase and m.usar_en_ia and f.embedding is not null
+  order by f.embedding <=> p_embedding
+  limit least(p_cantidad, 12)
+$$;
+
+-- Lista de la clase con nombres (para docentes y para armar grupos)
+create or replace function public.crumb_integrantes(p_clase uuid)
+returns table (usuario_id uuid, nombre text, apellido text, email text, rol text, unido_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.nombre, p.apellido,
+         case when crumb_es_docente_de(p_clase) then p.email else null end,
+         m.rol, m.unido_at
+  from crumb_miembros m join crumb_perfiles p on p.id = m.usuario_id
+  where m.clase_id = p_clase and crumb_es_miembro(p_clase) and p.activo
+  order by m.rol, p.apellido, p.nombre
+$$;
+
+-- =====================================================================
+--  Seguridad por filas (RLS)
+-- =====================================================================
+alter table public.crumb_config enable row level security;
+alter table public.crumb_perfiles enable row level security;
+alter table public.crumb_codigos_docente enable row level security;
+alter table public.crumb_clases enable row level security;
+alter table public.crumb_miembros enable row level security;
+alter table public.crumb_materiales enable row level security;
+alter table public.crumb_fragmentos enable row level security;
+alter table public.crumb_tareas enable row level security;
+alter table public.crumb_trabajos enable row level security;
+alter table public.crumb_trabajo_miembros enable row level security;
+alter table public.crumb_doc_cambios enable row level security;
+alter table public.crumb_chat enable row level security;
+alter table public.crumb_eventos enable row level security;
+
+do $$
+declare r record;
+begin
+  for r in select policyname, tablename from pg_policies
+           where schemaname = 'public' and tablename like 'crumb\_%' loop
+    execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+  end loop;
+end $$;
+
+-- Configuración
+create policy leer on public.crumb_config for select to authenticated using (true);
+create policy editar on public.crumb_config for update to authenticated
+  using (crumb_es_superadmin()) with check (crumb_es_superadmin());
+
+-- Perfiles: el propio, compañeros de clase, y el superadmin todos
+create policy leer on public.crumb_perfiles for select to authenticated
+  using (id = auth.uid() or crumb_es_superadmin() or crumb_comparte_clase(id));
+create policy editar_superadmin on public.crumb_perfiles for update to authenticated
+  using (crumb_es_superadmin()) with check (crumb_es_superadmin() and id <> auth.uid());
+
+-- Códigos docentes: solo superadmin
+create policy todo on public.crumb_codigos_docente for all to authenticated
+  using (crumb_es_superadmin()) with check (crumb_es_superadmin());
+
+-- Clases
+create policy leer on public.crumb_clases for select to authenticated
+  using (crumb_es_miembro(id) or (docente_id = auth.uid() and crumb_rol() is not null));
+create policy crear on public.crumb_clases for insert to authenticated
+  with check (docente_id = auth.uid() and crumb_rol() in ('docente', 'superadmin'));
+create policy editar on public.crumb_clases for update to authenticated
+  using (crumb_es_docente_de(id)) with check (crumb_es_docente_de(id));
+create policy borrar on public.crumb_clases for delete to authenticated
+  using (crumb_es_superadmin() or docente_id = auth.uid());
+
+-- Miembros
+create policy leer on public.crumb_miembros for select to authenticated
+  using (usuario_id = auth.uid() or crumb_es_miembro(clase_id));
+create policy sacar on public.crumb_miembros for delete to authenticated
+  using (crumb_es_docente_de(clase_id) and rol = 'alumno');
+
+-- Material
+create policy leer on public.crumb_materiales for select to authenticated
+  using (crumb_es_miembro(clase_id));
+create policy crear on public.crumb_materiales for insert to authenticated
+  with check (crumb_es_docente_de(clase_id));
+create policy editar on public.crumb_materiales for update to authenticated
+  using (crumb_es_docente_de(clase_id)) with check (crumb_es_docente_de(clase_id));
+create policy borrar on public.crumb_materiales for delete to authenticated
+  using (crumb_es_docente_de(clase_id));
+
+-- Fragmentos: los lee solo la Edge Function (service role). El docente ve cuántos hay.
+create policy leer_docente on public.crumb_fragmentos for select to authenticated
+  using (crumb_es_docente_de(clase_id));
+
+-- Tareas
+create policy leer on public.crumb_tareas for select to authenticated
+  using (crumb_es_miembro(clase_id));
+create policy crear on public.crumb_tareas for insert to authenticated
+  with check (crumb_es_docente_de(clase_id));
+create policy editar on public.crumb_tareas for update to authenticated
+  using (crumb_es_docente_de(clase_id)) with check (crumb_es_docente_de(clase_id));
+create policy borrar on public.crumb_tareas for delete to authenticated
+  using (crumb_es_docente_de(clase_id));
+
+-- Trabajos (se crean y cambian por las funciones de arriba)
+create policy leer on public.crumb_trabajos for select to authenticated
+  using (crumb_puede_ver_trabajo(id));
+create policy renombrar on public.crumb_trabajos for update to authenticated
+  using (crumb_es_del_trabajo(id) and estado <> 'entregado')
+  with check (crumb_es_del_trabajo(id) and estado <> 'entregado');
+
+create policy leer on public.crumb_trabajo_miembros for select to authenticated
+  using (crumb_puede_ver_trabajo(trabajo_id));
+
+-- Cambios del editor: leen los del trabajo y el docente; escriben solo los del trabajo
+create policy leer on public.crumb_doc_cambios for select to authenticated
+  using (crumb_puede_ver_trabajo(trabajo_id));
+create policy escribir on public.crumb_doc_cambios for insert to authenticated
+  with check (
+    crumb_es_del_trabajo(trabajo_id)
+    and autor = auth.uid()
+    and exists (select 1 from crumb_trabajos t where t.id = trabajo_id and t.estado <> 'entregado'));
+
+-- Chat: lo escribe la Edge Function. Lo lee el alumno y el docente de la clase.
+create policy leer on public.crumb_chat for select to authenticated
+  using (usuario_id = auth.uid() or crumb_es_docente_de(clase_id));
+
+-- Integridad
+create policy registrar on public.crumb_eventos for insert to authenticated
+  with check (usuario_id = auth.uid() and crumb_es_miembro(clase_id));
+create policy leer on public.crumb_eventos for select to authenticated
+  using (usuario_id = auth.uid() or crumb_es_docente_de(clase_id));
+
+-- =====================================================================
+--  Permisos de la API (columna por columna donde importa)
+-- =====================================================================
+revoke all on
+  public.crumb_config, public.crumb_perfiles, public.crumb_codigos_docente, public.crumb_clases,
+  public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
+  public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
+  public.crumb_chat, public.crumb_eventos
+  from anon, authenticated;
+
+grant select on
+  public.crumb_config, public.crumb_perfiles, public.crumb_clases, public.crumb_miembros,
+  public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas, public.crumb_trabajos,
+  public.crumb_trabajo_miembros, public.crumb_doc_cambios, public.crumb_chat, public.crumb_eventos
+  to authenticated;
+
+grant update (registro_alumnos_abierto, dominio_alumnos, limite_mensajes_dia, actualizado_at)
+  on public.crumb_config to authenticated;
+grant update (nombre, apellido, rol, activo) on public.crumb_perfiles to authenticated;
+grant select, insert, update, delete on public.crumb_codigos_docente to authenticated;
+grant insert (nombre, curso, descripcion, docente_id, nivel_ayuda, max_migajitas, color)
+  on public.crumb_clases to authenticated;
+grant update (nombre, curso, descripcion, nivel_ayuda, max_migajitas, color, archivada)
+  on public.crumb_clases to authenticated;
+grant delete on public.crumb_clases to authenticated;
+grant delete on public.crumb_miembros to authenticated;
+grant insert (clase_id, titulo, tipo, storage_path, url, mime, tamano, usar_en_ia, estado_ia, subido_por)
+  on public.crumb_materiales to authenticated;
+grant update (titulo, usar_en_ia) on public.crumb_materiales to authenticated;
+grant delete on public.crumb_materiales to authenticated;
+grant insert (clase_id, titulo, consigna, tipo, modo, max_integrantes, permite_canva, vence_at, creado_por)
+  on public.crumb_tareas to authenticated;
+grant update (titulo, consigna, modo, max_integrantes, permite_canva, vence_at)
+  on public.crumb_tareas to authenticated;
+grant delete on public.crumb_tareas to authenticated;
+grant update (titulo) on public.crumb_trabajos to authenticated;
+grant insert (trabajo_id, cambio) on public.crumb_doc_cambios to authenticated;
+grant insert (clase_id, trabajo_id, tipo, caracteres) on public.crumb_eventos to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
+grant all on
+  public.crumb_config, public.crumb_perfiles, public.crumb_codigos_docente, public.crumb_clases,
+  public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
+  public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
+  public.crumb_chat, public.crumb_eventos
+  to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as firma from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname like 'crumb\_%' loop
+    execute format('revoke execute on function %s from public, anon', f.firma);
+    execute format('grant execute on function %s to authenticated, service_role', f.firma);
+  end loop;
+end $$;
+grant execute on function public.crumb_validar_codigo(text, text) to anon;
+
+-- =====================================================================
+--  Tiempo real (editor colaborativo)
+-- =====================================================================
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and tablename = 'crumb_doc_cambios') then
+    alter publication supabase_realtime add table public.crumb_doc_cambios;
+  end if;
+end $$;
+
+-- =====================================================================
+--  Archivos (Storage): bucket privado, carpeta = id de la clase
+-- =====================================================================
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('crumb-material', 'crumb-material', false, 26214400)     -- 25 MB por archivo
+on conflict (id) do nothing;
+
+drop policy if exists crumb_material_leer on storage.objects;
+drop policy if exists crumb_material_subir on storage.objects;
+drop policy if exists crumb_material_borrar on storage.objects;
+
+create policy crumb_material_leer on storage.objects for select to authenticated
+  using (bucket_id = 'crumb-material' and public.crumb_es_miembro(public.crumb_clase_de_ruta(name)));
+create policy crumb_material_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'crumb-material' and public.crumb_es_docente_de(public.crumb_clase_de_ruta(name)));
+create policy crumb_material_borrar on storage.objects for delete to authenticated
+  using (bucket_id = 'crumb-material' and public.crumb_es_docente_de(public.crumb_clase_de_ruta(name)));
