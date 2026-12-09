@@ -128,11 +128,11 @@ const MATERIAS = [
   [/lengua|literat|práct.*leng|redac|castell/i, 'm_pluma'],
   [/biolog|natural|ambient|salud/i, 'm_hoja'],
   [/químic|quimic|físic|fisic|laborat/i, 'm_matraz'],
-  [/arte|plástic|plastic|dibujo|visual|diseñ/i, 'm_paleta'],
+  [/\barte|artístic|artistic|plástic|plastic|dibujo|visual|diseñ/i, 'm_paleta'],
   [/músic|music|coro/i, 'm_musica'],
   [/inglés|ingles|francés|frances|portugu|italian|idioma|english/i, 'm_idioma'],
-  [/informát|informat|comput|tecnolog|robót|robot|program|tic/i, 'm_compu'],
   [/ética|etica|ciudadan|derecho|filosof|formación|formacion|religi|catequ/i, 'm_balanza'],
+  [/informát|informat|comput|tecnolog|robót|robot|program|\btic\b|\btics\b/i, 'm_compu'],
 ];
 function iconoMateria(nombre = '') {
   return (MATERIAS.find(([re]) => re.test(nombre)) || [null, 'm_libro'])[1];
