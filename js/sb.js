@@ -56,8 +56,11 @@ export async function funcion(nombre, cuerpo) {
   const { data, error } = await sb.functions.invoke(nombre, { body: cuerpo });
   if (error) {
     let msg = error.message;
-    try { const j = await error.context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
-    throw traducir({ message: msg });
+    let delServidor = false;
+    try { const j = await error.context?.json(); if (j?.error) { msg = j.error; delServidor = true; } } catch { /* sin cuerpo */ }
+    console.error(`Función ${nombre}:`, msg);
+    // Lo que explica la función se muestra tal cual (sirve para encontrar el problema)
+    throw delServidor ? new Error(msg) : traducir({ message: msg });
   }
   if (data?.error) throw new Error(data.error);
   return data;

@@ -156,6 +156,19 @@ create table if not exists public.crumb_trabajo_miembros (
   unique (tarea_id, usuario_id)              -- un alumno, un trabajo por tarea
 );
 
+-- Documentos libres (sin tarea) que se comparten: "editar" o "ver"
+alter table public.crumb_trabajos alter column tarea_id drop not null;
+alter table public.crumb_trabajos add column if not exists tipo text;
+update public.crumb_trabajos tr set tipo = t.tipo from public.crumb_tareas t where t.id = tr.tarea_id and tr.tipo is null;
+do $$ begin
+  alter table public.crumb_trabajos add constraint crumb_trabajos_tipo check (tipo in ('documento', 'presentacion'));
+exception when duplicate_object then null; end $$;
+alter table public.crumb_trabajo_miembros alter column tarea_id drop not null;
+alter table public.crumb_trabajo_miembros add column if not exists permiso text not null default 'editar';
+do $$ begin
+  alter table public.crumb_trabajo_miembros add constraint crumb_tm_permiso check (permiso in ('editar', 'ver'));
+exception when duplicate_object then null; end $$;
+
 -- Cambios del editor colaborativo (Yjs). Se compactan solos.
 create table if not exists public.crumb_doc_cambios (
   id bigserial primary key,
@@ -265,7 +278,16 @@ language sql stable security definer set search_path = public as $$
     where m.clase_id = p_clase and m.usuario_id = auth.uid() and m.rol = 'docente' and p.activo)
 $$;
 
+-- ¿Puede EDITAR el trabajo o documento?
 create or replace function public.crumb_es_del_trabajo(p_trabajo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from crumb_trabajo_miembros tm join crumb_perfiles p on p.id = tm.usuario_id
+    where tm.trabajo_id = p_trabajo and tm.usuario_id = auth.uid() and tm.permiso = 'editar' and p.activo)
+$$;
+
+-- ¿Lo tiene compartido (editar o ver)?
+create or replace function public.crumb_tiene_acceso(p_trabajo uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from crumb_trabajo_miembros tm join crumb_perfiles p on p.id = tm.usuario_id
@@ -274,7 +296,7 @@ $$;
 
 create or replace function public.crumb_puede_ver_trabajo(p_trabajo uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select crumb_es_del_trabajo(p_trabajo) or exists (
+  select crumb_tiene_acceso(p_trabajo) or exists (
     select 1 from crumb_trabajos t where t.id = p_trabajo and crumb_es_docente_de(t.clase_id))
 $$;
 
@@ -543,8 +565,8 @@ begin
   where tarea_id = p_tarea and usuario_id = auth.uid();
   if v_trabajo is not null then return v_trabajo; end if;
   select trim(nombre || ' ' || apellido) into v_nombre from crumb_perfiles where id = auth.uid();
-  insert into crumb_trabajos (tarea_id, clase_id, titulo, creado_por)
-  values (p_tarea, t.clase_id, left(t.titulo || ' — ' || v_nombre, 160), auth.uid())
+  insert into crumb_trabajos (tarea_id, clase_id, titulo, tipo, creado_por)
+  values (p_tarea, t.clase_id, left(t.titulo || ' — ' || v_nombre, 160), t.tipo, auth.uid())
   returning id into v_trabajo;
   insert into crumb_trabajo_miembros (trabajo_id, usuario_id, tarea_id) values (v_trabajo, auth.uid(), p_tarea);
   return v_trabajo;
@@ -594,7 +616,7 @@ begin
   update crumb_trabajos
   set estado = 'entregado', entregado_at = now(), actualizado_at = now(),
       canva_url = coalesce(nullif(trim(p_canva), ''), canva_url)
-  where id = p_trabajo;
+  where id = p_trabajo and tarea_id is not null;
 end $$;
 
 create or replace function public.crumb_guardar_canva(p_trabajo uuid, p_canva text) returns void
@@ -613,6 +635,59 @@ begin
   if v_clase is null or not crumb_es_docente_de(v_clase) then raise exception 'Sin permiso'; end if;
   update crumb_trabajos set estado = 'devuelto', devolucion = p_devolucion, nota = p_nota, actualizado_at = now()
   where id = p_trabajo;
+end $$;
+
+-- Documentos libres: crear, compartir, quitar acceso, borrar
+create or replace function public.crumb_crear_documento(p_clase uuid, p_titulo text, p_tipo text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v uuid;
+begin
+  if not crumb_es_miembro(p_clase) or crumb_rol() is null then raise exception 'No sos parte de esta clase'; end if;
+  if p_tipo not in ('documento', 'presentacion') then raise exception 'Tipo inválido'; end if;
+  insert into crumb_trabajos (clase_id, titulo, tipo, creado_por)
+  values (p_clase, left(coalesce(nullif(trim(p_titulo), ''), case when p_tipo = 'documento' then 'Documento sin título' else 'Presentación sin título' end), 160), p_tipo, auth.uid())
+  returning id into v;
+  insert into crumb_trabajo_miembros (trabajo_id, usuario_id, permiso) values (v, auth.uid(), 'editar');
+  return v;
+end $$;
+
+create or replace function public.crumb_compartir(p_trabajo uuid, p_usuario uuid, p_permiso text) returns void
+language plpgsql security definer set search_path = public as $$
+declare tr crumb_trabajos;
+begin
+  select * into tr from crumb_trabajos where id = p_trabajo;
+  if not found or tr.tarea_id is not null then raise exception 'Solo se comparten documentos libres. En las tareas en grupo usá "Sumar al grupo".'; end if;
+  if not (crumb_es_del_trabajo(p_trabajo) or crumb_es_docente_de(tr.clase_id)) then raise exception 'Necesitás poder editar el documento para compartirlo'; end if;
+  if p_permiso not in ('editar', 'ver') then raise exception 'Permiso inválido'; end if;
+  if not exists (select 1 from crumb_miembros where clase_id = tr.clase_id and usuario_id = p_usuario) then
+    raise exception 'Esa persona no es de la clase';
+  end if;
+  if p_usuario = tr.creado_por then raise exception 'Es quien creó el documento'; end if;
+  insert into crumb_trabajo_miembros (trabajo_id, usuario_id, permiso) values (p_trabajo, p_usuario, p_permiso)
+  on conflict (trabajo_id, usuario_id) do update set permiso = excluded.permiso;
+end $$;
+
+create or replace function public.crumb_quitar_acceso(p_trabajo uuid, p_usuario uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tr crumb_trabajos;
+begin
+  select * into tr from crumb_trabajos where id = p_trabajo;
+  if not found or tr.tarea_id is not null then raise exception 'Solo en documentos libres'; end if;
+  if p_usuario = tr.creado_por then raise exception 'No se le puede quitar el acceso a quien lo creó'; end if;
+  if not (crumb_es_del_trabajo(p_trabajo) or crumb_es_docente_de(tr.clase_id) or p_usuario = auth.uid()) then
+    raise exception 'Sin permiso';
+  end if;
+  delete from crumb_trabajo_miembros where trabajo_id = p_trabajo and usuario_id = p_usuario;
+end $$;
+
+create or replace function public.crumb_borrar_documento(p_trabajo uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tr crumb_trabajos;
+begin
+  select * into tr from crumb_trabajos where id = p_trabajo;
+  if not found or tr.tarea_id is not null then raise exception 'Solo se borran documentos libres'; end if;
+  if not (tr.creado_por = auth.uid() or crumb_es_docente_de(tr.clase_id)) then raise exception 'Solo quien lo creó o el docente lo borra'; end if;
+  delete from crumb_trabajos where id = p_trabajo;
 end $$;
 
 -- Compactar el historial del editor (lo llama la app sola)
@@ -779,6 +854,29 @@ end $$;
 drop trigger if exists crumb_aviso_trabajo on public.crumb_trabajos;
 create trigger crumb_aviso_trabajo after update of estado on public.crumb_trabajos
   for each row execute function public.crumb_aviso_trabajo();
+
+-- 6) Te compartieron un documento o te sumaron a un grupo
+create or replace function public.crumb_aviso_compartido() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare tr crumb_trabajos; v_tarea text;
+begin
+  select * into tr from crumb_trabajos where id = new.trabajo_id;
+  if tr.creado_por is null or new.usuario_id = tr.creado_por or new.usuario_id = auth.uid() then return new; end if;
+  if tr.tarea_id is null then
+    insert into crumb_notificaciones (usuario_id, clase_id, tipo, titulo, texto, enlace)
+    values (new.usuario_id, tr.clase_id, 'compartido',
+            crumb_nombre(coalesce(auth.uid(), tr.creado_por)) || ' compartió un ' || case when tr.tipo = 'presentacion' then 'presentación' else 'documento' end || ' con vos',
+            tr.titulo || case when new.permiso = 'ver' then ' (solo lectura)' else '' end, '#/trabajo/' || tr.id);
+  else
+    select titulo into v_tarea from crumb_tareas where id = tr.tarea_id;
+    insert into crumb_notificaciones (usuario_id, clase_id, tipo, titulo, texto, enlace)
+    values (new.usuario_id, tr.clase_id, 'compartido', crumb_nombre(coalesce(auth.uid(), tr.creado_por)) || ' te sumó a su grupo', v_tarea, '#/trabajo/' || tr.id);
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_aviso_compartido on public.crumb_trabajo_miembros;
+create trigger crumb_aviso_compartido after insert on public.crumb_trabajo_miembros
+  for each row execute function public.crumb_aviso_compartido();
 
 -- Lista de la clase con nombres (para docentes y para armar grupos)
 create or replace function public.crumb_integrantes(p_clase uuid)
@@ -1029,3 +1127,14 @@ create policy crumb_material_subir on storage.objects for insert to authenticate
   with check (bucket_id = 'crumb-material' and public.crumb_es_docente_de(public.crumb_clase_de_ruta(name)));
 create policy crumb_material_borrar on storage.objects for delete to authenticated
   using (bucket_id = 'crumb-material' and public.crumb_es_docente_de(public.crumb_clase_de_ruta(name)));
+
+-- Imágenes de documentos y presentaciones: carpeta = id del trabajo
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('crumb-trabajos', 'crumb-trabajos', false, 8388608, array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+on conflict (id) do nothing;
+drop policy if exists crumb_trabajos_leer on storage.objects;
+drop policy if exists crumb_trabajos_subir on storage.objects;
+create policy crumb_trabajos_leer on storage.objects for select to authenticated
+  using (bucket_id = 'crumb-trabajos' and public.crumb_puede_ver_trabajo(public.crumb_clase_de_ruta(name)));
+create policy crumb_trabajos_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'crumb-trabajos' and public.crumb_es_del_trabajo(public.crumb_clase_de_ruta(name)));

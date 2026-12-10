@@ -15,16 +15,20 @@ export async function render(main, [trabajoId]) {
   main.style.maxWidth = '1500px';
   vaciar(main, cargando('Abriendo el trabajo…'));
   const t = ok(await sb.from('crumb_trabajos')
-    .select('*, tarea:crumb_tareas(*), clase:crumb_clases(id, nombre, color), miembros:crumb_trabajo_miembros(usuario:crumb_perfiles(id, nombre, apellido))')
+    .select('*, tarea:crumb_tareas(*), clase:crumb_clases(id, nombre, color), miembros:crumb_trabajo_miembros(permiso, usuario:crumb_perfiles(id, nombre, apellido))')
     .eq('id', trabajoId).maybeSingle());
-  if (!t) throw new Error('No encontramos este trabajo o no tenés acceso.');
+  if (!t) throw new Error('No encontramos este documento o no tenés acceso.');
   const yo = estado.perfil.id;
-  const personas = t.miembros.map((m) => m.usuario).filter(Boolean);
-  const soyMiembro = personas.some((p) => p.id === yo);
+  const libre = !t.tarea;   // documento o presentación sin tarea
+  const personas = t.miembros.map((m) => m.usuario && { ...m.usuario, permiso: m.permiso }).filter(Boolean);
+  const yoMiembro = personas.find((p) => p.id === yo);
+  const soyMiembro = Boolean(yoMiembro);
+  const soyEditor = yoMiembro?.permiso === 'editar';
   const rolClase = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', t.clase.id).eq('usuario_id', yo).maybeSingle())?.rol;
   const soyDocente = rolClase === 'docente' || esSuperadmin();
-  const puedeEscribir = soyMiembro && t.estado !== 'entregado';
-  const esPresentacion = t.tarea.tipo === 'presentacion';
+  const puedeEscribir = soyEditor && t.estado !== 'entregado';
+  const esPresentacion = (t.tarea?.tipo || t.tipo) === 'presentacion';
+  const titulo = libre ? t.titulo : t.tarea.titulo;
   fijarContexto(t.clase.id, t.id);
 
   // ---------- Barra ----------
@@ -44,26 +48,39 @@ export async function render(main, [trabajoId]) {
     alPresencia: (lista) => { enLinea = new Set(lista.map((x) => x.id)); dibujarAvatares(); },
   });
   const editor = esPresentacion
-    ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente })
-    : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente });
+    ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id })
+    : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
 
   let cuentaTimer;
   const contar = () => { clearTimeout(cuentaTimer); cuentaTimer = setTimeout(() => { palabras.textContent = `${editor.contarPalabras()} palabras`; }, 600); };
   if (!esPresentacion) { contar(); sesion.ydoc.on('update', contar); }
 
+  const volver = libre ? `#/clase/${t.clase.id}/documentos` : `#/tarea/${t.tarea.id}`;
+  // En los documentos libres el título se cambia tocándolo
+  const tituloEl = libre && puedeEscribir
+    ? h('input', { class: 'titulo-editable', value: t.titulo, maxlength: 160, 'aria-label': 'Título del documento' })
+    : h('b', null, titulo);
+  if (tituloEl.tagName === 'INPUT') {
+    tituloEl.addEventListener('change', async () => {
+      const nuevo = tituloEl.value.trim() || t.titulo;
+      tituloEl.value = nuevo;
+      try { ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo; toast('Título guardado'); } catch (e) { avisarError(e); }
+    });
+  }
   const barra = h('div', { class: 'barra-trabajo' },
-    h('a', { class: 'btn fantasma icono-btn', href: soyDocente ? `#/tarea/${t.tarea.id}` : `#/tarea/${t.tarea.id}`, 'aria-label': 'Volver' }, icono('atras')),
+    h('a', { class: 'btn fantasma icono-btn', href: volver, 'aria-label': 'Volver' }, icono('atras')),
     h('div', { class: 'titulo' },
-      h('b', null, t.tarea.titulo),
-      h('small', null, `${t.clase.nombre} · ${personas.map(nombreDe).join(', ')}`)),
+      tituloEl,
+      h('small', null, `${t.clase.nombre} · ${libre ? (esPresentacion ? 'Presentación' : 'Documento') : personas.map(nombreDe).join(', ')}`)),
     avatares,
-    h('span', { class: 'badge ' + colorEstado }, t.nota ? `${textoEstado} · ${t.nota}` : textoEstado),
+    libre ? (soyMiembro && !soyEditor ? h('span', { class: 'badge' }, icono('ojo'), 'Solo lectura') : null)
+      : h('span', { class: 'badge ' + colorEstado }, t.nota ? `${textoEstado} · ${t.nota}` : textoEstado),
     !soyDocente ? h('span', { class: 'chip-bloqueo', title: 'En Crumb no se puede copiar ni pegar' }, icono('candado'), 'Sin copiar/pegar') : null,
     esPresentacion ? null : palabras,
     guardado,
     esPresentacion ? h('button', { onclick: () => editor.presentar() }, icono('play'), 'Presentar') : null,
-    soyMiembro && t.tarea.modo === 'grupal' ? h('button', { onclick: () => gestionarGrupo(t, personas) }, icono('usuarios'), 'Grupo') : null,
-    soyMiembro && t.estado !== 'entregado' ? h('button', { class: 'verde', onclick: entregar }, icono('check'), 'Entregar') : null);
+    soyMiembro || soyDocente ? h('button', { class: 'pri', onclick: () => compartir(t, personas, { libre, soyEditor, soyDocente }) }, icono('compartir'), 'Compartir') : null,
+    !libre && soyEditor && t.estado !== 'entregado' ? h('button', { class: 'verde', onclick: entregar }, icono('check'), 'Entregar') : null);
 
   async function entregar() {
     if (!await confirmar(t.tarea.modo === 'grupal'
@@ -78,7 +95,7 @@ export async function render(main, [trabajoId]) {
   }
 
   // ---------- Consigna, devolución y Canva ----------
-  const consigna = h('details', { class: 'card', style: { padding: '12px 16px' }, open: !t.tarea.consigna ? null : (soyDocente ? null : true) },
+  const consigna = libre ? null : h('details', { class: 'card', style: { padding: '12px 16px' }, open: !t.tarea.consigna ? null : (soyDocente ? null : true) },
     h('summary', { style: { cursor: 'pointer', fontWeight: 700, color: 'var(--azul)' } }, 'Consigna', t.tarea.vence_at ? ` · entrega ${fecha(t.tarea.vence_at, true)}` : ''),
     h('p', { class: 'consigna', style: { marginTop: '8px' } }, t.tarea.consigna || 'Sin consigna escrita.'));
 
@@ -87,7 +104,7 @@ export async function render(main, [trabajoId]) {
     : null;
 
   let canva = null;
-  if (t.tarea.permite_canva && (soyMiembro || t.canva_url)) {
+  if (!libre && t.tarea.permite_canva && (soyMiembro || t.canva_url)) {
     const input = h('input', { type: 'url', placeholder: 'https://www.canva.com/design/…', value: t.canva_url || '', 'data-permitir-pegar': true, disabled: !puedeEscribir });
     const err = h('p', { class: 'err' });
     canva = h('div', { class: 'card', style: { marginTop: '12px' } },
@@ -112,13 +129,13 @@ export async function render(main, [trabajoId]) {
     const p = crearPanelCrumb({ claseId: t.clase.id, trabajoId: t.id, lateral: true });
     lateral = p.panel;
     flotante = p.flotante;
-  } else if (soyDocente) {
+  } else if (soyDocente && !libre) {
     lateral = await panelDocente(t, personas, () => render(main, [trabajoId]));
   }
 
   vaciar(main,
     h('div', { class: 'migas' }, h('a', { href: '#/' }, 'Mis clases'), '›', h('a', { href: `#/clase/${t.clase.id}` }, t.clase.nombre), '›',
-      h('a', { href: `#/tarea/${t.tarea.id}` }, t.tarea.titulo)),
+      h('a', { href: volver }, libre ? 'Documentos' : t.tarea.titulo)),
     barra,
     h('div', { class: 'trabajo-layout' + (lateral ? '' : ' sin-panel') },
       h('div', null, consigna, devolucionAlumno, editor.el, canva),
@@ -134,29 +151,64 @@ export async function render(main, [trabajoId]) {
   };
 }
 
-async function gestionarGrupo(t, personas) {
-  const integrantes = ok(await sb.rpc('crumb_integrantes', { p_clase: t.clase.id })).filter((p) => p.rol === 'alumno');
+// ---------- Compartir (documentos libres: editar/ver · tareas en grupo: sumar compañeros) ----------
+async function compartir(t, personas, { libre, soyEditor, soyDocente }) {
+  const yo = estado.perfil.id;
+  const integrantes = ok(await sb.rpc('crumb_integrantes', { p_clase: t.clase.id }));
   const ids = new Set(personas.map((p) => p.id));
-  const libres = integrantes.filter((p) => !ids.has(p.usuario_id));
-  const lleno = personas.length >= t.tarea.max_integrantes;
-  const sel = h('select', { 'aria-label': 'Compañero' }, h('option', { value: '' }, 'Elegí un compañero…'),
-    libres.map((p) => h('option', { value: p.usuario_id }, nombreDe(p))));
   const err = h('p', { class: 'err' });
-  const cont = h('div', null,
-    h('p', { class: 'muted', style: { marginBottom: '10px' } }, `Grupo de hasta ${t.tarea.max_integrantes}. Todos pueden escribir a la vez.`),
-    h('div', { class: 'lista', style: { marginBottom: '14px' } }, personas.map((p) => h('div', { class: 'fila-item' },
-      avatar(p), h('span', { class: 'principal' }, h('b', null, nombreDe(p))),
-      p.id !== estado.perfil.id && t.estado !== 'entregado' ? h('button', { class: 'chico peligro', onclick: async () => {
-        try { await rpc('crumb_quitar_companero', { p_trabajo: t.id, p_usuario: p.id }); m.cerrar(); location.reload(); } catch (e) { err.textContent = e.message; }
-      } }, 'Quitar') : null))),
-    t.estado !== 'entregado' && !lleno ? h('div', { class: 'acciones' }, h('div', { style: { flex: 1, minWidth: '200px' } }, sel),
-      h('button', { class: 'pri', onclick: async () => {
-        if (!sel.value) return;
-        try { await rpc('crumb_agregar_companero', { p_trabajo: t.id, p_usuario: sel.value }); toast('Compañero agregado'); m.cerrar(); location.reload(); } catch (e) { err.textContent = e.message; }
-      } }, icono('mas'), 'Sumar')) : h('p', { class: 'muted' }, lleno ? 'El grupo está completo.' : ''),
-    err,
-    h('div', { class: 'acciones' }, h('button', { onclick: () => m.cerrar() }, 'Cerrar')));
-  const m = abrirModal('Grupo', cont);
+  const recargar = () => { m.cerrar(); location.reload(); };
+  const puedeGestionar = libre ? (soyEditor || soyDocente) : soyEditor && t.estado !== 'entregado';
+  let cuerpo;
+
+  if (!libre && t.tarea.modo !== 'grupal') {
+    cuerpo = h('p', null, 'Esta tarea es individual: la ven solo vos y tu profe. Si querés trabajar con compañeros, creá un documento en la pestaña ', h('b', null, 'Documentos'), ' de la clase y compartilo.');
+  } else {
+    const candidatos = integrantes.filter((p) => !ids.has(p.usuario_id) && (libre || p.rol === 'alumno'));
+    const lleno = !libre && personas.length >= t.tarea.max_integrantes;
+    const sel = h('select', { 'aria-label': 'Persona' }, h('option', { value: '' }, libre ? 'Elegí a alguien de la clase…' : 'Elegí un compañero…'),
+      candidatos.map((p) => h('option', { value: p.usuario_id }, nombreDe(p) + (p.rol === 'docente' ? ' (docente)' : ''))));
+    const permiso = h('select', { 'aria-label': 'Permiso', style: { width: 'auto' } },
+      h('option', { value: 'editar' }, 'Puede editar'), h('option', { value: 'ver' }, 'Puede ver'));
+    const fila = (p) => {
+      const esCreador = p.id === t.creado_por;
+      let control = h('span', { class: 'muted' }, esCreador ? 'Creador' : p.permiso === 'ver' ? 'Puede ver' : 'Puede editar');
+      if (libre && puedeGestionar && !esCreador) {
+        control = h('select', { style: { width: 'auto', minHeight: '34px', padding: '3px 6px' }, 'aria-label': 'Permiso' },
+          h('option', { value: 'editar', selected: p.permiso === 'editar' }, 'Puede editar'),
+          h('option', { value: 'ver', selected: p.permiso === 'ver' }, 'Puede ver'));
+        control.addEventListener('change', async () => {
+          try { await rpc('crumb_compartir', { p_trabajo: t.id, p_usuario: p.id, p_permiso: control.value }); toast('Permiso actualizado'); } catch (e) { err.textContent = e.message; }
+        });
+      }
+      const quitar = !esCreador && (libre ? (puedeGestionar || p.id === yo) : (puedeGestionar && p.id !== yo))
+        ? h('button', { class: 'chico peligro', onclick: async () => {
+          try {
+            await rpc(libre ? 'crumb_quitar_acceso' : 'crumb_quitar_companero', { p_trabajo: t.id, p_usuario: p.id });
+            if (p.id === yo) { m.cerrar(); location.hash = `#/clase/${t.clase.id}/documentos`; } else recargar();
+          } catch (e) { err.textContent = e.message; }
+        } }, p.id === yo ? 'Salir' : 'Quitar') : null;
+      return h('div', { class: 'fila-item' }, avatar(p), h('span', { class: 'principal' }, h('b', null, nombreDe(p) + (p.id === yo ? ' (vos)' : ''))), control, quitar);
+    };
+    cuerpo = h('div', null,
+      h('p', { class: 'muted', style: { marginBottom: '10px' } }, libre
+        ? 'Compartilo con personas de la clase. Con "Puede editar" escriben a la vez con vos; con "Puede ver" solo lo leen. Tu profe siempre puede verlo.'
+        : `Grupo de hasta ${t.tarea.max_integrantes}. Todos pueden escribir a la vez.`),
+      h('div', { class: 'lista', style: { marginBottom: '14px' } }, personas.map(fila)),
+      puedeGestionar && !lleno && candidatos.length ? h('div', { class: 'acciones' },
+        h('div', { style: { flex: 1, minWidth: '200px' } }, sel), libre ? permiso : null,
+        h('button', { class: 'pri', onclick: async () => {
+          if (!sel.value) return;
+          try {
+            if (libre) await rpc('crumb_compartir', { p_trabajo: t.id, p_usuario: sel.value, p_permiso: permiso.value });
+            else await rpc('crumb_agregar_companero', { p_trabajo: t.id, p_usuario: sel.value });
+            toast(libre ? 'Compartido' : 'Compañero agregado'); recargar();
+          } catch (e) { err.textContent = e.message; }
+        } }, icono('compartir'), libre ? 'Compartir' : 'Sumar al grupo'))
+        : h('p', { class: 'muted' }, lleno ? 'El grupo está completo.' : !puedeGestionar ? 'Solo quien puede editar lo comparte.' : candidatos.length ? '' : 'Ya está compartido con toda la clase.'));
+  }
+  const cont = h('div', null, cuerpo, err, h('div', { class: 'acciones', style: { marginTop: '10px' } }, h('button', { onclick: () => m.cerrar() }, 'Listo')));
+  const m = abrirModal(libre ? `Compartir "${t.titulo}"` : 'Compartir con tu grupo', cont, { ancho: 560 });
 }
 
 async function panelDocente(t, personas, recargar) {

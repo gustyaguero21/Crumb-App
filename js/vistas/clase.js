@@ -11,11 +11,11 @@ import { COLORES_CLASE } from './inicio.js';
 import { muro } from './muro.js';
 
 const PESTANAS_DOCENTE = [
-  ['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['alumnos', 'Alumnos', 'usuarios'],
+  ['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['documentos', 'Documentos', 'documento'], ['material', 'Material', 'archivo'], ['alumnos', 'Alumnos', 'usuarios'],
   ['crumb', 'Crumb IA', 'chispa'], ['integridad', 'Integridad', 'escudo'], ['ajustes', 'Ajustes', 'ajustes'],
 ];
 const yaIntentados = new Set();
-const PESTANAS_ALUMNO = [['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['crumb', 'Crumb IA', 'chispa']];
+const PESTANAS_ALUMNO = [['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['documentos', 'Documentos', 'documento'], ['material', 'Material', 'archivo'], ['crumb', 'Crumb IA', 'chispa']];
 
 export async function render(main, [claseId, pestana = 'muro']) {
   vaciar(main, cargando());
@@ -43,7 +43,7 @@ export async function render(main, [claseId, pestana = 'muro']) {
       pestanas.map(([id, texto, ic]) => h('a', { href: `#/clase/${claseId}/${id}`, class: id === pestana ? 'act' : null }, icono(ic), texto))),
     contenido);
 
-  const vistas = { muro, tareas, material, alumnos, crumb, integridad, ajustes };
+  const vistas = { muro, tareas, documentos, material, alumnos, crumb, integridad, ajustes };
   return vistas[pestana](contenido, { clase, soyDocente });
 }
 
@@ -125,6 +125,58 @@ export async function editarTarea(clase, tarea = null) {
   }, { textoBoton: tarea ? 'Guardar' : 'Publicar tarea', ancho: 600 });
 }
 
+// ---------------------------------------------------------------- Documentos libres
+async function documentos(cont, { clase, soyDocente }) {
+  vaciar(cont, cargando());
+  const yo = estado.perfil.id;
+  const lista = ok(await sb.from('crumb_trabajos')
+    .select('id, titulo, tipo, creado_por, actualizado_at, creado_at, creador:crumb_perfiles!crumb_trabajos_creado_por_fkey(id, nombre, apellido), miembros:crumb_trabajo_miembros(usuario_id, permiso)')
+    .eq('clase_id', clase.id).is('tarea_id', null).order('actualizado_at', { ascending: false }));
+  const recargar = () => documentos(cont, { clase, soyDocente });
+
+  const nuevo = async (tipo) => {
+    const id = await formularioModal(tipo === 'documento' ? 'Nuevo documento' : 'Nueva presentación', (f) => f.append(
+      campo('Título', { name: 'titulo', maxlength: 160, placeholder: tipo === 'documento' ? 'Ej: Apuntes de la Unidad 2' : 'Ej: La Primera Junta' })),
+    (d) => rpc('crumb_crear_documento', { p_clase: clase.id, p_titulo: d.titulo, p_tipo: tipo }), { textoBoton: 'Crear' });
+    if (id) location.hash = `#/trabajo/${id}`;
+  };
+
+  const fila = (d) => {
+    const mio = d.creado_por === yo;
+    const yoM = d.miembros.find((m) => m.usuario_id === yo);
+    const otros = d.miembros.filter((m) => m.usuario_id !== d.creado_por).length;
+    const etiqueta = mio ? null : yoM ? h('span', { class: 'badge ' + (yoM.permiso === 'ver' ? '' : 'azul') }, yoM.permiso === 'ver' ? 'Solo lectura' : 'Editás') : h('span', { class: 'badge' }, 'Supervisión');
+    return h('div', { class: 'fila-item' },
+      h('span', { class: 'tipo-icono' + (d.tipo === 'presentacion' ? ' verde' : '') }, icono(d.tipo === 'presentacion' ? 'presentacion' : 'documento')),
+      h('a', { class: 'principal', href: `#/trabajo/${d.id}`, style: { color: 'inherit', textDecoration: 'none' } },
+        h('b', null, d.titulo),
+        h('small', null, [mio ? 'Tuyo' : `De ${nombreDe(d.creador)}`, otros ? `compartido con ${otros}` : 'sin compartir', `editado ${fecha(d.actualizado_at, true)}`].join(' · '))),
+      etiqueta,
+      mio || soyDocente ? h('button', { class: 'chico icono-btn peligro', title: 'Borrar', 'aria-label': 'Borrar', onclick: async () => {
+        if (!await confirmar(`¿Borrar "${d.titulo}"? Se borra para todos con quienes está compartido.`, { peligro: true, boton: 'Borrar' })) return;
+        try { await rpc('crumb_borrar_documento', { p_trabajo: d.id }); toast('Borrado'); recargar(); } catch (e) { avisarError(e); }
+      } }, icono('papelera')) : null);
+  };
+
+  const mios = lista.filter((d) => d.creado_por === yo);
+  const compartidos = lista.filter((d) => d.creado_por !== yo && d.miembros.some((m) => m.usuario_id === yo));
+  const resto = lista.filter((d) => d.creado_por !== yo && !d.miembros.some((m) => m.usuario_id === yo));
+  const seccion = (t, l, vacioTxt) => h('div', { class: 'card' }, h('h2', { style: { marginBottom: '12px' } }, `${t} (${l.length})`),
+    l.length ? h('div', { class: 'lista' }, l.map(fila)) : h('p', { class: 'muted' }, vacioTxt));
+
+  vaciar(cont,
+    h('div', { class: 'card franja' },
+      h('div', { class: 'encabezado', style: { marginBottom: 0 } },
+        h('div', { class: 'titulos' }, h('h2', null, 'Documentos y presentaciones'),
+          h('p', null, soyDocente ? 'Creá documentos para la clase o revisá los de tus alumnos.' : 'Creá un documento o una presentación y compartilo con tus compañeros para trabajar juntos. Tu profe puede verlos.')),
+        h('div', { class: 'acciones' },
+          h('button', { class: 'pri', onclick: () => nuevo('documento') }, icono('documento'), 'Nuevo documento'),
+          h('button', { onclick: () => nuevo('presentacion') }, icono('presentacion'), 'Nueva presentación')))),
+    seccion('Míos', mios, 'Todavía no creaste ninguno.'),
+    seccion('Compartidos conmigo', compartidos, 'Nadie te compartió nada todavía.'),
+    soyDocente && resto.length ? seccion('De los alumnos', resto, '') : null);
+}
+
 // ---------------------------------------------------------------- Material
 async function material(cont, { clase, soyDocente }) {
   vaciar(cont, cargando());
@@ -191,7 +243,8 @@ async function material(cont, { clase, soyDocente }) {
     return h('div', { class: 'fila-item' },
       h('span', { class: 'tipo-icono' }, ext || icono('archivo')),
       h('button', { class: 'principal fantasma', style: { textAlign: 'left', display: 'block', padding: 0, minHeight: 0 }, onclick: () => abrir(m) },
-        h('b', null, m.titulo), h('small', null, [fecha(m.creado_at), tamano(m.tamano)].filter(Boolean).join(' · '))),
+        h('b', null, m.titulo), h('small', null, [fecha(m.creado_at), tamano(m.tamano)].filter(Boolean).join(' · ')),
+        soyDocente && m.estado_ia === 'error' && m.error_ia ? h('small', { style: { display: 'block', color: 'var(--rojo)', whiteSpace: 'normal' } }, 'Motivo: ' + m.error_ia) : null),
       soyDocente ? h('span', { class: 'badge ' + color, title: m.error_ia || '' }, texto) : null,
       soyDocente ? h('div', { class: 'acciones' },
         m.tipo === 'archivo' && m.estado_ia !== 'no_aplica'

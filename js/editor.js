@@ -1,63 +1,295 @@
-// Editores colaborativos: documento tipo Word y presentación de diapositivas.
+// Editores colaborativos: documento tipo Google Docs y presentación de diapositivas.
 import {
-  Editor, StarterKit, Collaboration, Placeholder, TextAlign, Underline, Highlight, generateHTML, yXmlFragmentToProsemirrorJSON,
+  Editor, Extension, StarterKit, Collaboration, Placeholder, TextAlign, Underline, Highlight, Image, Link,
+  Table, TableRow, TableHeader, TableCell, TextStyle, Color, FontFamily, Subscript, Superscript, TaskList, TaskItem,
+  generateHTML, yXmlFragmentToProsemirrorJSON,
 } from '../vendor/editor.js';
-import { h, vaciar, icono, confirmar } from './ui.js';
+import { sb } from './sb.js';
+import { h, vaciar, icono, confirmar, abrirModal, campo, toast } from './ui.js';
 
-const extensionesBase = () => [
+// ------------------------------------------------------------------ Imágenes privadas
+// En el documento se guarda "crumb://crumb-trabajos/<trabajo>/<archivo>" y se muestra con un enlace firmado.
+const PREFIJO = 'crumb://crumb-trabajos/';
+const cacheUrls = new Map();
+async function urlImagen(src) {
+  if (!src?.startsWith(PREFIJO)) return src;
+  const ruta = src.slice(PREFIJO.length);
+  const c = cacheUrls.get(ruta);
+  if (c && c.vence > Date.now()) return c.url;
+  const { data } = await sb.storage.from('crumb-trabajos').createSignedUrl(ruta, 6 * 3600);
+  if (data?.signedUrl) cacheUrls.set(ruta, { url: data.signedUrl, vence: Date.now() + 5 * 3600 * 1000 });
+  return data?.signedUrl || '';
+}
+/** Para HTML generado (miniaturas, presentar, imprimir): reemplaza las imágenes privadas por enlaces que se ven */
+export function resolverImagenesEn(el) {
+  el.querySelectorAll('img[src^="crumb://"]').forEach(async (img) => {
+    const src = img.getAttribute('src');
+    img.removeAttribute('src');
+    img.src = await urlImagen(src);
+  });
+}
+
+const ImagenCrumb = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ancho: {
+        default: '100%',
+        parseHTML: (el) => el.style.width || el.getAttribute('data-ancho') || '100%',
+        renderHTML: (a) => ({ style: `width: ${a.ancho}`, 'data-ancho': a.ancho }),
+      },
+    };
+  },
+  addNodeView() {
+    return ({ node }) => {
+      const img = document.createElement('img');
+      img.alt = node.attrs.alt || '';
+      img.style.width = node.attrs.ancho || '100%';
+      urlImagen(node.attrs.src).then((u) => { img.src = u; });
+      return {
+        dom: img,
+        update: (n) => {
+          if (n.type.name !== 'image') return false;
+          img.style.width = n.attrs.ancho || '100%';
+          if (n.attrs.src !== node.attrs.src) urlImagen(n.attrs.src).then((u) => { img.src = u; });
+          node = n;
+          return true;
+        },
+      };
+    };
+  },
+}).configure({ allowBase64: false });
+
+/** Achica la foto (máx. 1600 px) y la sube. Devuelve el src para el documento. */
+export async function subirImagen(trabajoId, archivo) {
+  if (!archivo.type.startsWith('image/')) throw new Error('Elegí una imagen (JPG, PNG o WEBP).');
+  if (archivo.size > 20 * 1024 * 1024) throw new Error('La imagen es demasiado grande.');
+  let blob = archivo;
+  let ext = archivo.type === 'image/gif' ? 'gif' : 'jpg';
+  if (archivo.type !== 'image/gif') {
+    const bmp = await createImageBitmap(archivo);
+    const escala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * escala);
+    c.height = Math.round(bmp.height * escala);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    ext = 'jpg';
+  }
+  const ruta = `${trabajoId}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await sb.storage.from('crumb-trabajos').upload(ruta, blob, { contentType: ext === 'gif' ? 'image/gif' : 'image/jpeg' });
+  if (error) throw new Error(/row-level|policy/i.test(error.message) ? 'No tenés permiso para agregar imágenes acá.' : error.message);
+  return PREFIJO + ruta;
+}
+
+// ------------------------------------------------------------------ Tamaño de letra
+const TamanoLetra = Extension.create({
+  name: 'tamanoLetra',
+  addGlobalAttributes() {
+    return [{
+      types: ['textStyle'],
+      attributes: {
+        fontSize: {
+          default: null,
+          parseHTML: (el) => el.style.fontSize || null,
+          renderHTML: (a) => (a.fontSize ? { style: `font-size: ${a.fontSize}` } : {}),
+        },
+      },
+    }];
+  },
+  addCommands() {
+    return {
+      setFontSize: (v) => ({ chain }) => chain().setMark('textStyle', { fontSize: v }).run(),
+      unsetFontSize: () => ({ chain }) => chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run(),
+    };
+  },
+});
+
+export const extensionesBase = () => [
   StarterKit.configure({ history: false }),
-  Underline, Highlight, TextAlign.configure({ types: ['heading', 'paragraph'] }),
+  Underline, TextStyle, Color, FontFamily, TamanoLetra, Subscript, Superscript,
+  Highlight.configure({ multicolor: true }),
+  TextAlign.configure({ types: ['heading', 'paragraph'] }),
+  Link.configure({ openOnClick: false, autolink: true, protocols: ['https', 'http'], HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } }),
+  ImagenCrumb,
+  Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
+  TaskList, TaskItem.configure({ nested: true }),
 ];
 
 // Doble seguridad contra pegar (además del bloqueo general de integridad.js)
 const propsAlumno = { handlePaste: () => true, handleDrop: () => true };
 
-function barraHerramientas(getEditor) {
+// ------------------------------------------------------------------ Barra de herramientas
+const FUENTES = [['', 'Fuente'], ['Arial, Helvetica, sans-serif', 'Arial'], ['Georgia, serif', 'Georgia'], ['"Times New Roman", Times, serif', 'Times New Roman'],
+  ['Verdana, Geneva, sans-serif', 'Verdana'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['"Courier New", monospace', 'Courier New'], ['"Comic Sans MS", cursive', 'Comic Sans']];
+const TAMANOS = ['', '10px', '12px', '14px', '16px', '18px', '20px', '24px', '28px', '32px', '40px', '48px'];
+const COLORES = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#ffffff', '#980000', '#ff0000', '#ff9900', '#ffff00',
+  '#00ff00', '#00ffff', '#4a86e8', '#0000ff', '#9900ff', '#ff00ff', '#003794', '#38aa30', '#e06666', '#f6b26b', '#ffd966',
+  '#93c47d', '#76a5af', '#6fa8dc', '#8e7cc3', '#c27ba0'];
+
+function paleta(alElegir, conNinguno) {
+  const caja = h('div', { class: 'paleta oculto', role: 'dialog' });
+  caja.append(...COLORES.map((c) => h('button', { type: 'button', class: 'muestra', title: c, style: { background: c }, onmousedown: (e) => e.preventDefault(), onclick: () => { caja.classList.add('oculto'); alElegir(c); } })));
+  if (conNinguno) caja.append(h('button', { type: 'button', class: 'muestra-ninguno chico', onmousedown: (e) => e.preventDefault(), onclick: () => { caja.classList.add('oculto'); alElegir(null); } }, 'Sin color'));
+  return caja;
+}
+
+function barraHerramientas(getEditor, { alSubirImagen, alImprimir } = {}) {
   const botones = [];
+  const ed = () => getEditor();
   const boton = (titulo, contenido, accion, activo) => {
-    const b = h('button', { type: 'button', title: titulo, 'aria-label': titulo, onmousedown: (e) => e.preventDefault(), onclick: () => { const ed = getEditor(); if (ed) accion(ed.chain().focus()).run(); } }, contenido);
+    const b = h('button', { type: 'button', title: titulo, 'aria-label': titulo, onmousedown: (e) => e.preventDefault(), onclick: () => { if (ed()) accion(ed().chain().focus()).run(); } }, contenido);
     botones.push([b, activo]);
     return b;
   };
-  const bloque = h('select', { 'aria-label': 'Estilo de párrafo', style: { width: 'auto', minHeight: '36px', padding: '4px 8px' } },
-    h('option', { value: 'p' }, 'Texto'), h('option', { value: '1' }, 'Título'), h('option', { value: '2' }, 'Subtítulo'), h('option', { value: '3' }, 'Título chico'));
-  bloque.addEventListener('change', () => {
-    const ed = getEditor();
-    if (!ed) return;
-    if (bloque.value === 'p') ed.chain().focus().setParagraph().run();
-    else ed.chain().focus().setHeading({ level: Number(bloque.value) }).run();
-  });
-  const barra = h('div', { class: 'herramientas', role: 'toolbar', 'aria-label': 'Formato' },
-    boton('Deshacer', icono('deshacer'), (c) => c.undo()),
-    boton('Rehacer', icono('rehacer'), (c) => c.redo()),
-    h('span', { class: 'sep' }),
-    bloque,
-    h('span', { class: 'sep' }),
-    boton('Negrita', h('b', null, 'B'), (c) => c.toggleBold(), (ed) => ed.isActive('bold')),
-    boton('Cursiva', h('i', { style: { fontFamily: 'Georgia, serif' } }, 'I'), (c) => c.toggleItalic(), (ed) => ed.isActive('italic')),
-    boton('Subrayado', h('u', null, 'U'), (c) => c.toggleUnderline(), (ed) => ed.isActive('underline')),
-    boton('Resaltar', h('span', { class: 'muestra-resaltado' }, 'A'), (c) => c.toggleHighlight(), (ed) => ed.isActive('highlight')),
-    h('span', { class: 'sep' }),
-    boton('Lista', icono('lista'), (c) => c.toggleBulletList(), (ed) => ed.isActive('bulletList')),
-    boton('Lista numerada', icono('listanum'), (c) => c.toggleOrderedList(), (ed) => ed.isActive('orderedList')),
-    boton('Cita', icono('cita'), (c) => c.toggleBlockquote(), (ed) => ed.isActive('blockquote')),
-    h('span', { class: 'sep' }),
-    boton('Alinear a la izquierda', icono('izquierda'), (c) => c.setTextAlign('left'), (ed) => ed.isActive({ textAlign: 'left' })),
-    boton('Centrar', icono('centro'), (c) => c.setTextAlign('center'), (ed) => ed.isActive({ textAlign: 'center' })));
-  const actualizar = () => {
-    const ed = getEditor();
-    if (!ed) return;
-    for (const [b, activo] of botones) if (activo) b.classList.toggle('act', activo(ed));
-    bloque.value = ed.isActive('heading', { level: 1 }) ? '1' : ed.isActive('heading', { level: 2 }) ? '2' : ed.isActive('heading', { level: 3 }) ? '3' : 'p';
+  const sel = (etiqueta, opciones, alCambiar, ancho) => {
+    const s = h('select', { 'aria-label': etiqueta, title: etiqueta, style: { width: ancho } }, opciones.map(([v, t]) => h('option', { value: v }, t)));
+    s.addEventListener('change', () => { if (ed()) alCambiar(s.value); });
+    return s;
   };
-  return { barra, actualizar };
+  const sep = () => h('span', { class: 'sep' });
+
+  const estilo = sel('Estilo de párrafo', [['p', 'Texto normal'], ['1', 'Título'], ['2', 'Subtítulo'], ['3', 'Título 3']], (v) => {
+    v === 'p' ? ed().chain().focus().setParagraph().run() : ed().chain().focus().setHeading({ level: Number(v) }).run();
+  }, '128px');
+  const fuente = sel('Fuente', FUENTES, (v) => { v ? ed().chain().focus().setFontFamily(v).run() : ed().chain().focus().unsetFontFamily().run(); }, '118px');
+  const tamano = sel('Tamaño', TAMANOS.map((t) => [t, t ? t.replace('px', '') : 'Tam.']), (v) => {
+    v ? ed().chain().focus().setFontSize(v).run() : ed().chain().focus().unsetFontSize().run();
+  }, '72px');
+
+  const colorTexto = paleta((c) => { c ? ed().chain().focus().setColor(c).run() : ed().chain().focus().unsetColor().run(); }, true);
+  const colorFondo = paleta((c) => { c ? ed().chain().focus().setHighlight({ color: c }).run() : ed().chain().focus().unsetHighlight().run(); }, true);
+  const barraColor = h('span', { class: 'barra-color' });
+  const abrirPaleta = (p) => (e) => { e.stopPropagation(); document.querySelectorAll('.paleta').forEach((x) => x !== p && x.classList.add('oculto')); p.classList.toggle('oculto'); };
+  document.addEventListener('click', () => { colorTexto.classList.add('oculto'); colorFondo.classList.add('oculto'); });
+
+  const archivo = h('input', { type: 'file', accept: 'image/*', class: 'oculto' });
+  archivo.addEventListener('change', async () => {
+    const f = archivo.files[0];
+    archivo.value = '';
+    if (!f || !alSubirImagen) return;
+    toast('Subiendo imagen…');
+    try {
+      const src = await alSubirImagen(f);
+      ed().chain().focus().setImage({ src, alt: f.name.replace(/\.[^.]+$/, '') }).run();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  const enlace = () => {
+    const actual = ed().getAttributes('link').href || '';
+    const form = h('form', null,
+      campo('Dirección (https://…)', { name: 'url', type: 'url', value: actual, placeholder: 'https://', required: false }),
+      h('div', { class: 'acciones' },
+        actual ? h('button', { type: 'button', class: 'peligro', onclick: () => { ed().chain().focus().extendMarkRange('link').unsetLink().run(); m.cerrar(); } }, 'Quitar enlace') : null,
+        h('button', { type: 'button', onclick: () => m.cerrar() }, 'Cancelar'),
+        h('button', { type: 'submit', class: 'pri' }, 'Aplicar')));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const url = new FormData(form).get('url').trim();
+      if (!url) return m.cerrar();
+      if (!/^https?:\/\//i.test(url)) { toast('El enlace tiene que empezar con https://', true); return; }
+      const c = ed().chain().focus().extendMarkRange('link');
+      if (ed().state.selection.empty && !actual) c.insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run();
+      else c.setLink({ href: url }).run();
+      m.cerrar();
+    });
+    const m = abrirModal('Enlace', form);
+  };
+
+  // Herramientas que aparecen solo dentro de una tabla o con una imagen elegida
+  const contextual = h('div', { class: 'herramientas-contexto oculto' });
+  const dibujarContexto = () => {
+    const e = ed();
+    if (!e || !e.isEditable) return contextual.classList.add('oculto');
+    if (e.isActive('image')) {
+      const anchoAct = e.getAttributes('image').ancho;
+      vaciar(contextual, h('span', { class: 'muted' }, 'Imagen:'),
+        ['25%', '50%', '75%', '100%'].map((a) => h('button', { type: 'button', class: a === anchoAct ? 'act' : null, onmousedown: (x) => x.preventDefault(), onclick: () => e.chain().focus().updateAttributes('image', { ancho: a }).run() }, a)),
+        h('button', { type: 'button', class: 'peligro', onmousedown: (x) => x.preventDefault(), onclick: () => e.chain().focus().deleteSelection().run() }, icono('papelera'), 'Quitar'));
+      contextual.classList.remove('oculto');
+    } else if (e.isActive('table')) {
+      const b = (t, f) => h('button', { type: 'button', onmousedown: (x) => x.preventDefault(), onclick: () => f(e.chain().focus()).run() }, t);
+      vaciar(contextual, h('span', { class: 'muted' }, 'Tabla:'),
+        b('+ Fila', (c) => c.addRowAfter()), b('+ Columna', (c) => c.addColumnAfter()),
+        b('− Fila', (c) => c.deleteRow()), b('− Columna', (c) => c.deleteColumn()),
+        b('Encabezado', (c) => c.toggleHeaderRow()),
+        h('button', { type: 'button', class: 'peligro', onmousedown: (x) => x.preventDefault(), onclick: () => e.chain().focus().deleteTable().run() }, icono('papelera'), 'Borrar tabla'));
+      contextual.classList.remove('oculto');
+    } else contextual.classList.add('oculto');
+  };
+
+  const barra = h('div', { class: 'herramientas', role: 'toolbar', 'aria-label': 'Formato' },
+    boton('Deshacer (Ctrl+Z)', icono('deshacer'), (c) => c.undo()),
+    boton('Rehacer (Ctrl+Y)', icono('rehacer'), (c) => c.redo()),
+    alImprimir ? h('button', { type: 'button', title: 'Imprimir o guardar PDF', 'aria-label': 'Imprimir', onclick: alImprimir }, icono('imprimir')) : null,
+    sep(), estilo, fuente, tamano, sep(),
+    boton('Negrita (Ctrl+B)', h('b', null, 'B'), (c) => c.toggleBold(), (e) => e.isActive('bold')),
+    boton('Cursiva (Ctrl+I)', h('i', { style: { fontFamily: 'Georgia, serif' } }, 'I'), (c) => c.toggleItalic(), (e) => e.isActive('italic')),
+    boton('Subrayado (Ctrl+U)', h('u', null, 'U'), (c) => c.toggleUnderline(), (e) => e.isActive('underline')),
+    boton('Tachado', h('s', null, 'S'), (c) => c.toggleStrike(), (e) => e.isActive('strike')),
+    h('span', { class: 'con-paleta' },
+      h('button', { type: 'button', title: 'Color del texto', 'aria-label': 'Color del texto', onmousedown: (e) => e.preventDefault(), onclick: abrirPaleta(colorTexto) },
+        h('span', { class: 'letra-color' }, 'A', barraColor)), colorTexto),
+    h('span', { class: 'con-paleta' },
+      h('button', { type: 'button', title: 'Resaltar', 'aria-label': 'Color de resaltado', onmousedown: (e) => e.preventDefault(), onclick: abrirPaleta(colorFondo) }, icono('resaltador')), colorFondo),
+    sep(),
+    h('button', { type: 'button', title: 'Insertar enlace', 'aria-label': 'Insertar enlace', onmousedown: (e) => e.preventDefault(), onclick: () => ed() && enlace() }, icono('link')),
+    alSubirImagen ? h('button', { type: 'button', title: 'Insertar imagen', 'aria-label': 'Insertar imagen', onclick: () => archivo.click() }, icono('imagen')) : null,
+    boton('Insertar tabla', icono('tabla'), (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
+    boton('Línea horizontal', icono('linea'), (c) => c.setHorizontalRule()),
+    sep(),
+    boton('Alinear a la izquierda', icono('izquierda'), (c) => c.setTextAlign('left'), (e) => e.isActive({ textAlign: 'left' })),
+    boton('Centrar', icono('centro'), (c) => c.setTextAlign('center'), (e) => e.isActive({ textAlign: 'center' })),
+    boton('Alinear a la derecha', icono('derecha'), (c) => c.setTextAlign('right'), (e) => e.isActive({ textAlign: 'right' })),
+    boton('Justificar', icono('justificar'), (c) => c.setTextAlign('justify'), (e) => e.isActive({ textAlign: 'justify' })),
+    sep(),
+    boton('Lista con viñetas', icono('lista'), (c) => c.toggleBulletList(), (e) => e.isActive('bulletList')),
+    boton('Lista numerada', icono('listanum'), (c) => c.toggleOrderedList(), (e) => e.isActive('orderedList')),
+    boton('Lista de tareas', icono('checklist'), (c) => c.toggleTaskList(), (e) => e.isActive('taskList')),
+    boton('Cita', icono('cita'), (c) => c.toggleBlockquote(), (e) => e.isActive('blockquote')),
+    boton('Superíndice', h('span', null, 'x', h('sup', null, '2')), (c) => c.toggleSuperscript(), (e) => e.isActive('superscript')),
+    boton('Subíndice', h('span', null, 'x', h('sub', null, '2')), (c) => c.toggleSubscript(), (e) => e.isActive('subscript')),
+    boton('Borrar formato', icono('borrador'), (c) => c.unsetAllMarks().clearNodes()),
+    archivo);
+
+  const actualizar = () => {
+    const e = ed();
+    if (!e) return;
+    for (const [b, activo] of botones) if (activo) b.classList.toggle('act', activo(e));
+    estilo.value = e.isActive('heading', { level: 1 }) ? '1' : e.isActive('heading', { level: 2 }) ? '2' : e.isActive('heading', { level: 3 }) ? '3' : 'p';
+    const ts = e.getAttributes('textStyle');
+    fuente.value = FUENTES.some(([v]) => v === ts.fontFamily) ? ts.fontFamily : '';
+    tamano.value = TAMANOS.includes(ts.fontSize) ? ts.fontSize : '';
+    barraColor.style.background = ts.color || 'currentColor';
+    dibujarContexto();
+  };
+  return { barra: h('div', { class: 'herramientas-wrap' }, barra, contextual), actualizar };
 }
 
 // ------------------------------------------------------------------ Documento
-export function crearEditorDocumento({ ydoc, editable, alumno }) {
+export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeImprimir }) {
   let editor = null;
   const hoja = h('div', { class: 'hoja' + (editable ? '' : ' solo-lectura') });
-  const { barra, actualizar } = barraHerramientas(() => editor);
+  const fondo = h('div', { class: 'hoja-fondo' }, hoja);
+  const imprimir = () => {
+    const area = h('div', { class: 'area-impresion' });
+    area.innerHTML = editor.getHTML();
+    resolverImagenesEn(area);
+    document.body.append(area);
+    document.body.classList.add('imprimiendo');
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove('imprimiendo');
+      area.remove();
+    }, 600);
+  };
+  const { barra, actualizar } = barraHerramientas(() => editor, {
+    alSubirImagen: editable && trabajoId ? (f) => subirImagen(trabajoId, f) : null,
+    alImprimir: puedeImprimir ? imprimir : null,
+  });
   editor = new Editor({
     element: hoja,
     editable,
@@ -67,10 +299,18 @@ export function crearEditorDocumento({ ydoc, editable, alumno }) {
     editorProps: {
       ...(alumno ? propsAlumno : {}),
       attributes: { spellcheck: 'true', lang: 'es', 'aria-label': 'Documento' },
+      handleClickOn: (view, pos, node, nodePos, event) => {
+        const a = event.target.closest?.('a[href]');
+        if (a && (!editable || event.ctrlKey || event.metaKey)) { window.open(a.href, '_blank', 'noopener'); return true; }
+        return false;
+      },
     },
     onTransaction: actualizar,
   });
-  const el = h('div', null, editable ? barra : null, hoja);
+  const soloImprimir = !editable && puedeImprimir
+    ? h('div', { class: 'herramientas' }, h('button', { type: 'button', onclick: imprimir }, icono('imprimir'), 'Imprimir / PDF'))
+    : null;
+  const el = h('div', { class: 'editor-doc' }, editable ? barra : soloImprimir, fondo);
   return {
     el,
     contarPalabras: () => (editor.state.doc.textContent.match(/\S+/g) || []).length,
@@ -86,7 +326,7 @@ const PLANTILLAS = {
   lista: '<h2>Título de la diapositiva</h2><ul><li>Primera idea</li><li>Segunda idea</li><li>Tercera idea</li></ul>',
 };
 
-export function crearEditorPresentacion({ ydoc, editable, alumno }) {
+export function crearEditorPresentacion({ ydoc, editable, alumno, trabajoId }) {
   const diapos = ydoc.getArray('diapos');
   const ajustes = ydoc.getMap('ajustes');
   let actual = null;
@@ -99,7 +339,9 @@ export function crearEditorPresentacion({ ydoc, editable, alumno }) {
 
   const miniaturas = h('div', { class: 'miniaturas' });
   const escenario = h('div', { class: 'escenario' });
-  const { barra, actualizar } = barraHerramientas(() => editor);
+  const { barra, actualizar } = barraHerramientas(() => editor, {
+    alSubirImagen: editable && trabajoId ? (f) => subirImagen(trabajoId, f) : null,
+  });
   const selTema = h('select', { 'aria-label': 'Tema', style: { width: 'auto', minHeight: '36px', padding: '4px 8px' } },
     TEMAS.map(([v, t]) => h('option', { value: v }, t)));
   selTema.addEventListener('change', () => ajustes.set('tema', selTema.value));
@@ -161,6 +403,7 @@ export function crearEditorPresentacion({ ydoc, editable, alumno }) {
     vaciar(miniaturas, arr.map((id, i) => {
       const mini = h('div', { class: `mini-contenido diapo tema-${tema()}` });
       mini.innerHTML = htmlDe(id);   // HTML generado por el editor (solo etiquetas permitidas)
+      resolverImagenesEn(mini);
       return h('button', { type: 'button', class: 'miniatura' + (id === actual ? ' act' : ''), 'aria-label': `Diapositiva ${i + 1}`, onclick: () => seleccionar(id) },
         h('span', { class: 'num' }, String(i + 1)), mini);
     }));
@@ -194,6 +437,7 @@ export function crearEditorPresentacion({ ydoc, editable, alumno }) {
       i = Math.max(0, Math.min(arr.length - 1, n));
       const d = h('div', { class: `diapo tema-${tema()}` });
       d.innerHTML = htmlDe(arr[i]);
+      resolverImagenesEn(d);
       vaciar(lienzo, d);
     }
     const tecla = (e) => {
