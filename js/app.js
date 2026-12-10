@@ -2,6 +2,7 @@
 import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
 import { h, vaciar, icono, avisarError, nombreDe, botonTema } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
+import { iniciarNotificaciones, detenerNotificaciones, crearCampana } from './notificaciones.js';
 
 const app = document.getElementById('app');
 let limpieza = null;
@@ -54,6 +55,7 @@ function barraSuperior() {
       ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL }, icono('planillas'), 'Planillas')
       : null,
     h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
+    crearCampana(),
     botonTema(),
     h('button', { class: 'btn-top', onclick: salir, title: 'Cerrar sesión' }, icono('salir'), 'Salir'));
 }
@@ -130,6 +132,7 @@ async function iniciar() {
   estado.usuario = data.session?.user || null;
   try { await cargarPerfil(); } catch (e) { avisarError(e); }
   activarIntegridad(esAlumno());
+  if (estado.perfil?.activo) iniciarNotificaciones();
   if (/access_token|error_description/.test(location.hash) && !recuperando) {
     history.replaceState(null, '', location.pathname + '#/');
   }
@@ -143,6 +146,7 @@ async function iniciar() {
     setTimeout(async () => {   // fuera del callback, como recomienda Supabase
       try { await cargarPerfil(); } catch (e) { avisarError(e); }
       activarIntegridad(esAlumno());
+      if (estado.perfil?.activo) iniciarNotificaciones(); else detenerNotificaciones();
       mostrarRuta();
     }, 0);
   });

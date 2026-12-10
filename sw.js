@@ -1,7 +1,7 @@
 // Service worker de Crumb: permite instalar la app y abrirla aunque la
 // conexión esté floja. Siempre intenta primero la versión nueva (red) y
 // usa la copia guardada solo si no hay internet.
-const CACHE = 'crumb-v3';
+const CACHE = 'crumb-v4';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'index.html', 'css/estilos.css', 'config.js'])).catch(() => {}));
@@ -32,4 +32,15 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(req).then((r) => r || caches.match('index.html')))
   );
+});
+
+// Tocar un aviso de Crumb abre la app en la página del aviso
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const destino = new URL('./' + (e.notification.data?.enlace || '#/'), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+    const abierta = ventanas.find((v) => v.url.startsWith(self.registration.scope));
+    if (abierta) return abierta.focus().then((v) => v.navigate ? v.navigate(destino) : v);
+    return self.clients.openWindow(destino);
+  }));
 });

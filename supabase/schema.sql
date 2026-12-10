@@ -222,6 +222,22 @@ create table if not exists public.crumb_muro_respuestas (
 );
 create index if not exists crumb_muro_resp_post on public.crumb_muro_respuestas (post_id, creado_at);
 
+-- ---------------------------------------------------------------------
+--  Notificaciones (las crean solas las acciones de la clase)
+-- ---------------------------------------------------------------------
+create table if not exists public.crumb_notificaciones (
+  id bigserial primary key,
+  usuario_id uuid not null references public.crumb_perfiles (id) on delete cascade,
+  clase_id uuid references public.crumb_clases (id) on delete cascade,
+  tipo text not null,
+  titulo text not null,
+  texto text not null default '',
+  enlace text not null default '#/',
+  leida boolean not null default false,
+  creado_at timestamptz not null default now()
+);
+create index if not exists crumb_notif_usuario on public.crumb_notificaciones (usuario_id, creado_at desc);
+
 -- =====================================================================
 --  Funciones auxiliares (security definer: leen sin pasar por RLS)
 -- =====================================================================
@@ -663,6 +679,107 @@ drop trigger if exists crumb_muro_antes on public.crumb_muro;
 create trigger crumb_muro_antes before insert on public.crumb_muro
   for each row execute function public.crumb_muro_antes();
 
+-- ---------------------------------------------------------------------
+--  Avisos automáticos
+-- ---------------------------------------------------------------------
+-- Manda un aviso a los integrantes de una clase con cierto rol (menos a quien lo generó)
+create or replace function public.crumb_avisar_clase(p_clase uuid, p_rol text, p_excepto uuid,
+  p_tipo text, p_titulo text, p_texto text, p_enlace text) returns void
+language sql security definer set search_path = public as $$
+  insert into crumb_notificaciones (usuario_id, clase_id, tipo, titulo, texto, enlace)
+  select m.usuario_id, p_clase, p_tipo, left(p_titulo, 200), left(coalesce(p_texto, ''), 300), p_enlace
+  from crumb_miembros m join crumb_perfiles pf on pf.id = m.usuario_id
+  where m.clase_id = p_clase and m.rol = p_rol and pf.activo and m.usuario_id is distinct from p_excepto
+$$;
+
+create or replace function public.crumb_nombre(p_usuario uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce(trim(nombre || ' ' || apellido), 'Alguien') from crumb_perfiles where id = p_usuario
+$$;
+
+-- 1) Tarea nueva → alumnos
+create or replace function public.crumb_aviso_tarea() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_clase text;
+begin
+  select nombre into v_clase from crumb_clases where id = new.clase_id;
+  perform crumb_avisar_clase(new.clase_id, 'alumno', new.creado_por, 'tarea',
+    'Nueva tarea en ' || v_clase, new.titulo ||
+      case when new.vence_at is not null then ' · entrega ' || to_char(new.vence_at at time zone 'America/Argentina/Buenos_Aires', 'DD/MM HH24:MI') else '' end,
+    '#/tarea/' || new.id);
+  return new;
+end $$;
+drop trigger if exists crumb_aviso_tarea on public.crumb_tareas;
+create trigger crumb_aviso_tarea after insert on public.crumb_tareas
+  for each row execute function public.crumb_aviso_tarea();
+
+-- 2) Publicación en el muro → si la escribe un alumno, al docente; si la escribe el docente, a los alumnos
+create or replace function public.crumb_aviso_muro() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_clase text;
+  v_docente boolean;
+begin
+  select nombre into v_clase from crumb_clases where id = new.clase_id;
+  select exists (select 1 from crumb_miembros where clase_id = new.clase_id and usuario_id = new.autor_id and rol = 'docente')
+    into v_docente;
+  if v_docente then
+    perform crumb_avisar_clase(new.clase_id, 'alumno', new.autor_id, 'muro',
+      (case when new.anuncio then 'Anuncio' else 'Nueva publicación' end) || ' en ' || v_clase,
+      crumb_nombre(new.autor_id) || ': ' || new.texto, '#/clase/' || new.clase_id || '/muro');
+  else
+    perform crumb_avisar_clase(new.clase_id, 'docente', new.autor_id, 'muro',
+      crumb_nombre(new.autor_id) || ' publicó en ' || v_clase, new.texto, '#/clase/' || new.clase_id || '/muro');
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_aviso_muro on public.crumb_muro;
+create trigger crumb_aviso_muro after insert on public.crumb_muro
+  for each row execute function public.crumb_aviso_muro();
+
+-- 3) Respuesta en el muro → al autor de la publicación
+create or replace function public.crumb_aviso_respuesta() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_autor uuid;
+begin
+  select autor_id into v_autor from crumb_muro where id = new.post_id;
+  if v_autor is not null and v_autor <> new.autor_id then
+    insert into crumb_notificaciones (usuario_id, clase_id, tipo, titulo, texto, enlace)
+    values (v_autor, new.clase_id, 'respuesta', crumb_nombre(new.autor_id) || ' respondió tu publicación',
+            left(new.texto, 300), '#/clase/' || new.clase_id || '/muro');
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_aviso_respuesta on public.crumb_muro_respuestas;
+create trigger crumb_aviso_respuesta after insert on public.crumb_muro_respuestas
+  for each row execute function public.crumb_aviso_respuesta();
+
+-- 4) Entrega → docentes   5) Devolución → integrantes del trabajo
+create or replace function public.crumb_aviso_trabajo() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_tarea text;
+  v_quienes text;
+begin
+  if new.estado is not distinct from old.estado then return new; end if;
+  select titulo into v_tarea from crumb_tareas where id = new.tarea_id;
+  if new.estado = 'entregado' then
+    select string_agg(crumb_nombre(usuario_id), ', ') || case when count(*) > 1 then ' entregaron' else ' entregó' end
+      into v_quienes from crumb_trabajo_miembros where trabajo_id = new.id;
+    perform crumb_avisar_clase(new.clase_id, 'docente', null, 'entrega',
+      coalesce(v_quienes, 'Un alumno entregó'), v_tarea, '#/trabajo/' || new.id);
+  elsif new.estado = 'devuelto' then
+    insert into crumb_notificaciones (usuario_id, clase_id, tipo, titulo, texto, enlace)
+    select tm.usuario_id, new.clase_id, 'devolucion', 'Tu profe devolvió tu trabajo',
+           v_tarea || case when coalesce(new.nota, '') <> '' then ' · Nota: ' || new.nota else '' end, '#/trabajo/' || new.id
+    from crumb_trabajo_miembros tm where tm.trabajo_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_aviso_trabajo on public.crumb_trabajos;
+create trigger crumb_aviso_trabajo after update of estado on public.crumb_trabajos
+  for each row execute function public.crumb_aviso_trabajo();
+
 -- Lista de la clase con nombres (para docentes y para armar grupos)
 create or replace function public.crumb_integrantes(p_clase uuid)
 returns table (usuario_id uuid, nombre text, apellido text, email text, rol text, unido_at timestamptz)
@@ -692,6 +809,7 @@ alter table public.crumb_chat enable row level security;
 alter table public.crumb_eventos enable row level security;
 alter table public.crumb_muro enable row level security;
 alter table public.crumb_muro_respuestas enable row level security;
+alter table public.crumb_notificaciones enable row level security;
 
 do $$
 declare r record;
@@ -798,6 +916,12 @@ create policy responder on public.crumb_muro_respuestas for insert to authentica
 create policy borrar on public.crumb_muro_respuestas for delete to authenticated
   using (autor_id = auth.uid() or crumb_es_docente_de(clase_id));
 
+-- Notificaciones: cada uno ve, marca y borra las suyas
+create policy leer on public.crumb_notificaciones for select to authenticated using (usuario_id = auth.uid());
+create policy marcar on public.crumb_notificaciones for update to authenticated
+  using (usuario_id = auth.uid()) with check (usuario_id = auth.uid());
+create policy borrar on public.crumb_notificaciones for delete to authenticated using (usuario_id = auth.uid());
+
 -- =====================================================================
 --  Permisos de la API (columna por columna donde importa)
 -- =====================================================================
@@ -805,14 +929,15 @@ revoke all on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
-  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas
+  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas,
+  public.crumb_notificaciones
   from anon, authenticated;
 
 grant select on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases, public.crumb_miembros,
   public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas, public.crumb_trabajos,
   public.crumb_trabajo_miembros, public.crumb_doc_cambios, public.crumb_chat, public.crumb_eventos,
-  public.crumb_muro, public.crumb_muro_respuestas
+  public.crumb_muro, public.crumb_muro_respuestas, public.crumb_notificaciones
   to authenticated;
 
 grant update (registro_alumnos_abierto, dominio_alumnos, limite_mensajes_dia, actualizado_at)
@@ -826,6 +951,8 @@ grant update (fijado) on public.crumb_muro to authenticated;
 grant delete on public.crumb_muro to authenticated;
 grant insert (post_id, texto) on public.crumb_muro_respuestas to authenticated;
 grant delete on public.crumb_muro_respuestas to authenticated;
+grant update (leida) on public.crumb_notificaciones to authenticated;
+grant delete on public.crumb_notificaciones to authenticated;
 grant delete on public.crumb_clases to authenticated;
 grant delete on public.crumb_miembros to authenticated;
 grant insert (clase_id, titulo, tipo, storage_path, url, mime, tamano, usar_en_ia, estado_ia, subido_por)
@@ -846,7 +973,8 @@ grant all on
   public.crumb_config, public.crumb_perfiles, public.crumb_clases,
   public.crumb_miembros, public.crumb_materiales, public.crumb_fragmentos, public.crumb_tareas,
   public.crumb_trabajos, public.crumb_trabajo_miembros, public.crumb_doc_cambios,
-  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas
+  public.crumb_chat, public.crumb_eventos, public.crumb_muro, public.crumb_muro_respuestas,
+  public.crumb_notificaciones
   to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
@@ -877,6 +1005,10 @@ begin
   if not exists (select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and tablename = 'crumb_muro_respuestas') then
     alter publication supabase_realtime add table public.crumb_muro_respuestas;
+  end if;
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and tablename = 'crumb_notificaciones') then
+    alter publication supabase_realtime add table public.crumb_notificaciones;
   end if;
 end $$;
 

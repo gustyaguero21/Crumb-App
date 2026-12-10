@@ -1,6 +1,6 @@
 // Muro de la clase: anuncios del docente, consultas de los alumnos y respuestas.
 import { sb, ok, estado } from '../sb.js';
-import { h, vaciar, icono, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, avatar } from '../ui.js';
+import { h, vaciar, icono, confirmar, cargando, vacio, toast, avisarError, nombreDe, avatar, hace } from '../ui.js';
 
 const MODOS = [
   ['todos', 'Todos pueden publicar y responder'],
@@ -19,14 +19,6 @@ function textoConEnlaces(texto) {
   }
   partes.push(texto.slice(ultimo));
   return partes;
-}
-
-function hace(iso) {
-  const seg = (Date.now() - new Date(iso)) / 1000;
-  if (seg < 60) return 'recién';
-  if (seg < 3600) return `hace ${Math.floor(seg / 60)} min`;
-  if (seg < 86400) return `hace ${Math.floor(seg / 3600)} h`;
-  return fecha(iso, true);
 }
 
 export async function muro(cont, { clase, soyDocente }) {
