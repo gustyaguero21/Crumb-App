@@ -52,12 +52,12 @@ function barraSuperior() {
       esSuperadmin() ? enlace('/admin', 'Administración', ruta.startsWith('/admin')) : null),
     h('span', { class: 'sp' }),
     config.PLANILLAS_URL && !esAlumno()
-      ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL }, icono('planillas'), 'Planillas')
+      ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL, title: 'Planillas' }, icono('planillas'), h('span', { class: 'txt' }, 'Planillas'))
       : null,
     h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
     crearCampana(),
     botonTema(),
-    h('button', { class: 'btn-top', onclick: salir, title: 'Cerrar sesión' }, icono('salir'), 'Salir'));
+    h('button', { class: 'btn-top salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'), h('span', { class: 'txt' }, 'Salir')));
 }
 
 async function salir() {
