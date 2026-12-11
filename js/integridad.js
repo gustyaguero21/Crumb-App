@@ -35,6 +35,14 @@ function permitido(e) {
   return t instanceof Element && t.closest('[data-permitir-pegar]');
 }
 
+// Pegar o soltar IMÁGENES sí se permite dentro de los documentos (el editor inserta solo la imagen, nunca texto)
+function esImagenEnDocumento(e, dt) {
+  const t = e.target;
+  if (!(t instanceof Element) || !t.closest('[data-pegar-imagenes]')) return false;
+  return [...(dt?.items || [])].some((i) => i.kind === 'file' && i.type.startsWith('image/'))
+    || [...(dt?.files || [])].some((f) => f.type.startsWith('image/'));
+}
+
 function bloquear(tipo, e, caracteres) {
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -43,10 +51,10 @@ function bloquear(tipo, e, caracteres) {
 }
 
 const manejadores = {
-  paste: (e) => { if (!permitido(e)) bloquear('pegar', e, e.clipboardData?.getData('text')?.length); },
+  paste: (e) => { if (!permitido(e) && !esImagenEnDocumento(e, e.clipboardData)) bloquear('pegar', e, e.clipboardData?.getData('text')?.length); },
   copy: (e) => bloquear('copiar', e),
   cut: (e) => bloquear('cortar', e),
-  drop: (e) => { if (!permitido(e)) bloquear('soltar', e, e.dataTransfer?.getData('text')?.length); },
+  drop: (e) => { if (!permitido(e) && !esImagenEnDocumento(e, e.dataTransfer)) bloquear('soltar', e, e.dataTransfer?.getData('text')?.length); },
   dragstart: (e) => { e.preventDefault(); },
   beforeinput: (e) => {
     if ((e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.inputType === 'insertFromPasteAsQuotation') && !permitido(e)) {

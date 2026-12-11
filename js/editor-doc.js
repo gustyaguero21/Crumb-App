@@ -2,8 +2,8 @@
 // encabezado y pie de página, números de página, páginas, configuración de página, zoom,
 // estilos de párrafo, interlineado, sangrías, buscar y reemplazar, índice, caracteres especiales,
 // recuento de palabras, tablas, imágenes y descarga en Word (docentes).
-import { Editor, Collaboration, Placeholder } from '../vendor/editor.js';
-import { extensionesBase, propsAlumno, subirImagen, resolverImagenesEn, paleta, FUENTES } from './editor.js';
+import { Editor, Extension, Collaboration, Placeholder, Plugin, PluginKey, Decoration, DecorationSet } from '../vendor/editor.js';
+import { extensionesBase, subirImagen, resolverImagenesEn, paleta, FUENTES } from './editor.js';
 import { Busqueda, titulosDe } from './doc-extras.js';
 import { h, vaciar, icono, abrirModal, campo, toast } from './ui.js';
 
@@ -48,19 +48,90 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
   const pie = h('div', { class: 'hoja-pie', 'data-etiqueta': 'Pie de página' });
   const numEnc = h('span', { class: 'num-pagina' });
   const numPie = h('span', { class: 'num-pagina' });
-  const marcas = h('div', { class: 'hoja-marcas', 'aria-hidden': 'true' });
-  const hoja = h('div', { class: 'hoja hoja-docs' + (editable ? '' : ' solo-lectura') }, enc, numEnc, cuerpo, pie, numPie, marcas);
+  const hoja = h('div', { class: 'hoja hoja-docs con-enc con-pie' + (editable ? '' : ' solo-lectura'), 'data-pegar-imagenes': '' }, enc, cuerpo, pie);
   const escala = h('div', { class: 'hoja-escala' }, hoja);
   const fondo = h('div', { class: 'hoja-fondo' }, escala);
 
+  // ---------------- Hojas separadas: entre página y página se agrega un "corte" visual (no se guarda en el documento)
+  const clavePaginas = new PluginKey('paginas');
+  let cortes = [];          // [{ pos, relleno }]
+  const Paginacion = Extension.create({
+    name: 'paginacion',
+    addProseMirrorPlugins() {
+      return [new Plugin({
+        key: clavePaginas,
+        state: {
+          init: () => DecorationSet.empty,
+          apply: (tr, viejo) => {
+            const m = tr.getMeta(clavePaginas);
+            if (!m) return viejo.map(tr.mapping, tr.doc);
+            return DecorationSet.create(tr.doc, m.map((c, i) => Decoration.widget(c.pos, () => dibujarCorte(c, i + 2), {
+              side: -1, ignoreSelection: true, key: `c${i}-${c.pos}-${Math.round(c.relleno)}-${versionMargenes}`,
+            })));
+          },
+        },
+        props: { decorations(state) { return clavePaginas.getState(state); } },
+      })];
+    },
+  });
+  let versionMargenes = 0;
+  function dibujarCorte(c, numero) {
+    const copia = (ed2, clase) => {
+      const d = h('div', { class: 'copia ' + clase });
+      d.innerHTML = ed2.getHTML();   // HTML generado por el editor
+      resolverImagenesEn(d);
+      d.addEventListener('mousedown', (e) => { if (editable) { e.preventDefault(); ed2.commands.focus('end'); } });
+      return d;
+    };
+    const [donde, alin] = conf().numeros.split('-');
+    const num = (aca) => (donde === aca ? h('span', { class: 'num-pagina visible ' + alin }, String(aca === 'pie' ? numero - 1 : numero)) : null);
+    return h('div', { class: 'corte-hoja', contenteditable: 'false', 'aria-hidden': 'true' },
+      h('div', { style: { height: Math.max(0, c.relleno) + 'px' } }),
+      h('div', { class: 'zona-pie', style: { height: pie.offsetHeight + 'px' } }, copia(edPie, 'copia-pie'), num('pie')),
+      h('div', { class: 'separacion' }),
+      h('div', { class: 'zona-enc', style: { height: enc.offsetHeight + 'px' } }, copia(edEnc, 'copia-enc'), num('enc')));
+  }
+
+  // ---------------- Pegar o arrastrar imágenes (también los alumnos). El texto pegado sigue bloqueado para ellos.
+  const imagenesDe = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
+  async function pegarImagenes(editorDestino, archivos, pos) {
+    for (const f of archivos) {
+      toast('Subiendo imagen…');
+      try {
+        const src = await subirImagen(trabajoId, f);
+        const nodo = { type: 'image', attrs: { src, alt: (f.name || 'imagen').replace(/\.[^.]+$/, '') } };
+        if (pos != null) editorDestino.chain().focus().insertContentAt(pos, nodo).run();
+        else editorDestino.chain().focus().insertContent(nodo).run();
+      } catch (e) { toast(e.message, true); }
+    }
+  }
+
   // ---------------- Editores (cuerpo, encabezado y pie). Las herramientas actúan sobre el último que se tocó.
-  const base = (campoY, placeholder, extra = []) => new Editor({
+  const base = (campoY, placeholder, extra = []) => { let yo = null; yo = new Editor({
     editable,
     extensions: [...extensionesBase(), ...extra,
       Placeholder.configure({ placeholder }),
       Collaboration.configure({ document: ydoc, field: campoY })],
     editorProps: {
-      ...(alumno ? propsAlumno : {}),
+      handlePaste: (view, event) => {
+        const imgs = imagenesDe(event.clipboardData);
+        if (imgs.length) {
+          event.preventDefault();
+          if (!puedeImagen) { toast('Acá no se pueden agregar imágenes.', true); return true; }
+          pegarImagenes(yo, imgs);
+          return true;
+        }
+        return !!alumno;   // los alumnos no pegan texto
+      },
+      handleDrop: (view, event) => {
+        const imgs = imagenesDe(event.dataTransfer);
+        if (imgs.length && puedeImagen) {
+          event.preventDefault();
+          pegarImagenes(yo, imgs, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos);
+          return true;
+        }
+        return !!alumno;
+      },
       attributes: { spellcheck: 'true', lang: 'es' },
       handleClickOn: (view, pos, node, nodePos, event) => {
         const a = event.target.closest?.('a[href]');
@@ -68,13 +139,13 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
         return false;
       },
     },
-  });
-  const principal = base('documento', 'Empezá a escribir acá. Todo lo que escribís se guarda solo.', [Busqueda]);
-  const edEnc = base('encabezado', 'Encabezado');
+  }); return yo; };
+  const principal = base('documento', 'Empezá a escribir acá. Todo lo que escribís se guarda solo.', [Busqueda, Paginacion]);
+  const edEnc = base('encabezado', 'Encabezado: escribí o pegá un logo');
   const edPie = base('pie', 'Pie de página');
   cuerpo.append(principal.options.element);
-  enc.append(edEnc.options.element);
-  pie.append(edPie.options.element);
+  enc.append(edEnc.options.element, numEnc);
+  pie.append(edPie.options.element, numPie);
   principal.view.dom.setAttribute('aria-label', 'Documento');
   edEnc.view.dom.setAttribute('aria-label', 'Encabezado');
   edPie.view.dom.setAttribute('aria-label', 'Pie de página');
@@ -87,8 +158,9 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
   const tiene = (e) => e.state.doc.textContent.trim().length > 0 || e.state.doc.childCount > 1;
 
   // ---------------- Imagen
-  const archivo = h('input', { type: 'file', accept: 'image/*', class: 'oculto' });
   const puedeImagen = editable && trabajoId;
+  const archivo = h('input', { type: 'file', accept: 'image/*', class: 'oculto' });
+  
   archivo.addEventListener('change', async () => {
     const f = archivo.files[0];
     archivo.value = '';
@@ -230,8 +302,8 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
   function cerrarBuscar() { barraBuscar.classList.add('oculto'); principal.commands.cerrarBusqueda(); principal.commands.focus(); }
 
   // ---------------- Encabezado, pie y números de página
-  function mostrarEnc(si) { pagina.set('encabezado', si); if (si) setTimeout(() => edEnc.commands.focus('end'), 50); else edEnc.commands.clearContent(); }
-  function mostrarPie(si) { pagina.set('pie', si); if (si) setTimeout(() => edPie.commands.focus('end'), 50); else edPie.commands.clearContent(); }
+  function mostrarEnc(si) { if (si) setTimeout(() => edEnc.commands.focus('end'), 50); else edEnc.commands.clearContent(true); }
+  function mostrarPie(si) { if (si) setTimeout(() => edPie.commands.focus('end'), 50); else edPie.commands.clearContent(true); }
   function numeros(v) {
     ydoc.transact(() => {
       pagina.set('numeros', v);
@@ -252,9 +324,9 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       d.innerHTML = '';
       d.append(h('div', { class: 'indice-titulo' }, 'Índice'), ...t.map((x) => h('div', { class: 'indice-item nivel-' + x.nivel }, x.texto)));
     });
-    const parte = (e, si) => { if (!si || !tiene(e)) return null; const d = h('div'); d.innerHTML = e.getHTML(); return d; };
-    const tEnc = parte(edEnc, c.encabezado);
-    const tPie = parte(edPie, c.pie);
+    const parte = (e) => { if (!tiene(e)) return null; const d = h('div'); d.innerHTML = e.getHTML(); return d; };
+    const tEnc = parte(edEnc);
+    const tPie = parte(edPie);
     const tabla = h('table', { class: 'imp-tabla' },
       tEnc ? h('thead', null, h('tr', null, h('td', { class: 'imp-enc' }, tEnc))) : null,
       tPie ? h('tfoot', null, h('tr', null, h('td', { class: 'imp-pie' }, tPie))) : null,
@@ -337,8 +409,8 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       it('Salto de página', () => principal.chain().focus().insertarSaltoPagina().run(), { atajo: 'Ctrl+Enter' }),
       SEP,
       { t: 'Encabezados y pies de página', sub: [
-        it('Encabezado', () => mostrarEnc(true), { marcado: () => conf().encabezado }),
-        it('Pie de página', () => mostrarPie(true), { marcado: () => conf().pie }),
+        it('Encabezado', () => mostrarEnc(true)),
+        it('Pie de página', () => mostrarPie(true)),
         SEP,
         it('Quitar encabezado', () => mostrarEnc(false)),
         it('Quitar pie de página', () => mostrarPie(false)),
@@ -599,57 +671,83 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
     dibujarContexto();
   }
 
-  // ---------------- Páginas: tamaño, márgenes, encabezado/pie visibles y cortes de página
+  // ---------------- Páginas: tamaño, márgenes y cortes entre hojas
   let paginasTotales = 1;
   function aplicarPagina() {
     const c = conf();
     const { ancho, margen } = medidas();
     hoja.style.setProperty('--hoja-ancho', ancho + 'px');
     hoja.style.setProperty('--hoja-margen', margen + 'px');
-    hoja.classList.toggle('con-enc', c.encabezado || (!editable && tiene(edEnc)));
-    hoja.classList.toggle('con-pie', c.pie || (!editable && tiene(edPie)));
     const [donde, alin] = c.numeros.split('-');
     numEnc.className = 'num-pagina' + (donde === 'enc' ? ' visible ' + alin : '');
     numPie.className = 'num-pagina' + (donde === 'pie' ? ' visible ' + alin : '');
+    versionMargenes++;
+    cortes = null;   // obliga a redibujar los cortes
     medirPaginas();
   }
   let medirPendiente = null;
   function medirPaginas() {
-    cancelAnimationFrame(medirPendiente);
-    medirPendiente = requestAnimationFrame(() => {
-      const { alto, margen } = medidas();
+    clearTimeout(medirPendiente);
+    medirPendiente = setTimeout(() => {
+      if (!el.isConnected) return;
       const chica = window.matchMedia('(max-width: 720px)').matches;
-      const c = conf();
-      const util = alto - margen * 2;
-      // Cortes: cada "alto útil" de contenido, o donde hay un salto de página
-      const z = zoom / 100;
-      const top0 = cuerpo.offsetTop;
-      const saltos = [...cuerpo.querySelectorAll('.salto-pagina')].map((s) => s.offsetTop + s.offsetHeight - top0 + (s.offsetParent === cuerpo ? 0 : 0));
-      const fin = cuerpo.scrollHeight;
-      const cortes = [];
-      let y = 0;
-      let guarda = 0;
-      while (y + util < fin + 1 && guarda++ < 400) {
-        const s = saltos.find((p) => p > y + 4 && p <= y + util);
-        y = s ?? y + util;
-        if (y < fin) cortes.push(y);
+      const { alto } = medidas();
+      const util = alto - enc.offsetHeight - pie.offsetHeight;   // alto para el texto en cada hoja
+      const dom = principal.view.dom;
+      // Posición "natural" de cada bloque (sin contar los cortes que ya están dibujados)
+      const bloques = [];
+      let corrido = 0;
+      for (const hijo of dom.children) {
+        if (hijo.classList.contains('corte-hoja')) { corrido += hijo.offsetHeight; continue; }
+        const estilo = getComputedStyle(hijo);
+        const top = hijo.offsetTop - corrido - (parseFloat(estilo.marginTop) || 0);
+        bloques.push({ el: hijo, top, fin: hijo.offsetTop - corrido + hijo.offsetHeight + (parseFloat(estilo.marginBottom) || 0) });
       }
-      const ultimoSalto = saltos.filter((p) => p > (cortes.at(-1) ?? 0)).at(-1);
-      if (ultimoSalto && !cortes.includes(ultimoSalto) && ultimoSalto >= fin - 2) cortes.push(ultimoSalto);
-      paginasTotales = cortes.length + 1;
+      const posiciones = [];
+      principal.state.doc.forEach((n, off) => posiciones.push({ pos: off, salto: n.type.name === 'saltoPagina' }));
+      const nuevos = [];
+      if (!chica && util > 100 && bloques.length === posiciones.length) {
+        let inicio = 0;
+        for (let i = 0; i < bloques.length; i++) {
+          const b = bloques[i];
+          if (b.fin - inicio > util && b.top > inicio + 1) {
+            nuevos.push({ pos: posiciones[i].pos, relleno: util - (b.top - inicio) });
+            inicio = b.top;
+          }
+          if (posiciones[i].salto && i + 1 < bloques.length) {
+            const sig = bloques[i + 1];
+            nuevos.push({ pos: posiciones[i + 1].pos, relleno: util - (sig.top - inicio) });
+            inicio = sig.top;
+          }
+        }
+        const ultimo = bloques.at(-1);
+        cuerpo.style.paddingBottom = ultimo ? Math.max(0, util - (ultimo.fin - inicio)) + 'px' : '';
+      } else cuerpo.style.paddingBottom = '';
+      paginasTotales = nuevos.length + 1;
       numEnc.textContent = '1';
       numPie.textContent = String(paginasTotales);
-      vaciar(marcas, chica ? [] : cortes.map((yy, i) => h('div', { class: 'corte', style: { top: (top0 + yy) + 'px' } },
-        h('span', null, `${c.numeros ? 'Página ' + (i + 2) : ''}`))));
-      cuerpo.style.minHeight = chica ? '' : (paginasTotales * util) + 'px';
-      void z;
-    });
+      const firma = (l) => l.map((c) => `${c.pos}:${Math.round(c.relleno)}`).join(',');
+      if (cortes && firma(cortes) === firma(nuevos)) return;
+      cortes = nuevos;
+      principal.view.dispatch(principal.state.tr.setMeta(clavePaginas, nuevos).setMeta('addToHistory', false));
+    }, 120);
   }
   pagina.observe(aplicarPagina);
   const ro = new ResizeObserver(medirPaginas);
-  ro.observe(cuerpo);
+  ro.observe(cuerpo); ro.observe(enc); ro.observe(pie);
   principal.on('update', medirPaginas);
-  aplicarPagina();
+  let htmlBordes = '';
+  const alCambiarBordes = () => {
+    const nuevo = edEnc.getHTML() + '|' + edPie.getHTML();
+    if (nuevo === htmlBordes) return;
+    htmlBordes = nuevo;
+    versionMargenes++;
+    cortes = null;
+    medirPaginas();
+  };
+  edEnc.on('update', alCambiarBordes);
+  edPie.on('update', alCambiarBordes);
+  window.addEventListener('resize', medirPaginas);
 
   // ---------------- Atajos de teclado
   const atajos = (e) => {
@@ -680,6 +778,7 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
     h('div', { class: 'herramientas-wrap' }, barraMenu, editable ? barra : null, contextual, barraBuscar),
     fondo);
   if (!editable && !puedeImprimir) barraMenu.classList.add('solo-lectura');
+  aplicarPagina();
 
   return {
     el,
@@ -690,6 +789,8 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       document.removeEventListener('keydown', teclaEsc);
       document.removeEventListener('click', cerrarPaletas);
       window.removeEventListener('scroll', cerrarMenus, true);
+      window.removeEventListener('resize', medirPaginas);
+      clearTimeout(medirPendiente);
       cerrarMenus();
       ro.disconnect();
       pagina.unobserve(aplicarPagina);
