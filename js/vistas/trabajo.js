@@ -48,7 +48,7 @@ export async function render(main, [trabajoId]) {
     alPresencia: (lista) => { enLinea = new Set(lista.map((x) => x.id)); dibujarAvatares(); },
   });
   const editor = esPresentacion
-    ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id })
+    ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente })
     : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
 
   let cuentaTimer;
