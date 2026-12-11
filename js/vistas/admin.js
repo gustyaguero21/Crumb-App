@@ -59,7 +59,11 @@ async function usuarios(cont) {
           : h('button', { class: 'chico' + (p.activo ? ' peligro' : ''), onclick: async () => {
             if (p.activo && !await confirmar(`${nombreDe(p)} no va a poder entrar hasta que lo reactives. Sus trabajos quedan guardados.`, { boton: 'Pausar', peligro: true })) return;
             try { await rpc('crumb_pausar_alumno', { p_usuario: p.id, p_pausar: p.activo }); p.activo = !p.activo; dibujar(); } catch (e) { avisarError(e); }
-          } }, p.activo ? 'Pausar' : 'Reactivar')));
+          } }, p.activo ? 'Pausar' : 'Reactivar'),
+          esAlumnoFila ? h('button', { class: 'chico peligro', style: { marginLeft: '6px' }, title: 'Eliminar alumno', onclick: async () => {
+            if (!await confirmar(`¿Eliminar a ${nombreDe(p)} (${p.email})? Se borra su cuenta, sale de todas sus clases y se borran sus chats con Crumb IA y los trabajos que eran solo suyos. Los trabajos en grupo quedan para sus compañeros. No se puede deshacer.`, { boton: 'Eliminar', peligro: true })) return;
+            try { await rpc('crumb_borrar_alumno', { p_usuario: p.id }); lista.splice(lista.indexOf(p), 1); dibujar(); toast('Alumno eliminado'); } catch (e) { avisarError(e); }
+          } }, 'Eliminar') : null));
     }));
   };
   buscar.addEventListener('input', dibujar);
