@@ -628,3 +628,31 @@ html.osc .grilla-tabla button.act { background: #1e3a8a; }
 .img-tirador.nw { top: -7px; left: -7px; cursor: nwse-resize; } .img-tirador.se { bottom: -7px; right: -7px; cursor: nwse-resize; }
 .img-tirador.e { top: calc(50% - 6px); right: -7px; cursor: ew-resize; } .img-tirador.w { top: calc(50% - 6px); left: -7px; cursor: ew-resize; }
 @media (pointer: coarse) { .img-tirador { width: 20px; height: 20px; } .img-tirador.ne, .img-tirador.nw { top: -11px; } .img-tirador.se, .img-tirador.sw { bottom: -11px; } }
+
+/* Encabezado (5 cm) y pie (2,5 cm) de alto fijo, a lo ancho de la página, iguales en todas las hojas */
+.hoja-docs .hoja-enc, .corte-hoja .zona-enc { height: 189px !important; min-height: 0; padding: 22px 38px 10px !important; margin: 0 calc(var(--hoja-margen, 96px) * -1); overflow: hidden; display: block; }
+.hoja-docs .hoja-pie, .corte-hoja .zona-pie { height: 95px !important; min-height: 0; padding: 10px 38px 22px !important; margin: 0 calc(var(--hoja-margen, 96px) * -1); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.corte-hoja .zona-enc, .corte-hoja .zona-pie { margin: 0; }
+.hoja-enc .img-caja, .hoja-pie .img-caja { max-width: 100%; }
+.copia-enc img { max-height: 155px; }
+.copia-pie img { max-height: 60px; }
+.hoja-enc .img-caja[data-alinear="izquierda"], .hoja-pie .img-caja[data-alinear="izquierda"] { float: left; margin: 0 14px 4px 0; }
+.hoja-enc .img-caja[data-alinear="derecha"], .hoja-pie .img-caja[data-alinear="derecha"] { float: right; margin: 0 0 4px 14px; }
+.copia img { display: block; height: auto; margin: 0 auto; }
+.copia img[data-alinear="izquierda"] { float: left; margin: 0 14px 4px 0; }
+.copia img[data-alinear="derecha"] { float: right; margin: 0 0 4px 14px; }
+.hoja-enc .ProseMirror, .copia-enc { min-height: 100%; }
+.hoja-enc .ProseMirror::after, .copia-enc::after { content: ''; display: block; clear: both; }
+.hoja-enc .num-pagina, .zona-enc .num-pagina { top: 10px; right: 38px; left: 38px; }
+.hoja-pie .num-pagina, .zona-pie .num-pagina { bottom: 8px; right: 38px; left: 38px; }
+@media (max-width: 720px) {
+  .hoja-docs .hoja-enc { height: 120px !important; padding: 12px 18px 6px !important; margin: 0 -18px; }
+  .hoja-docs .hoja-pie { height: 64px !important; padding: 6px 18px 12px !important; margin: 0 -18px; }
+}
+@media print {
+  .imp-enc img { max-height: 3.8cm; object-fit: contain; }
+  .imp-enc img[data-alinear="izquierda"], .imp-pie img[data-alinear="izquierda"] { float: left; margin: 0 12px 4px 0; }
+  .imp-enc img[data-alinear="derecha"], .imp-pie img[data-alinear="derecha"] { float: right; margin: 0 0 4px 12px; }
+  .imp-pie img { max-height: 1.5cm; }
+  .imp-enc > div, .imp-pie > div { overflow: hidden; }
+}
