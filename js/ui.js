@@ -32,6 +32,12 @@ export function vaciar(el, ...hijos) {
 
 // ---------- Íconos (trazos SVG fijos, sin datos del usuario) ----------
 const RUTAS = {
+  buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  menos: '<path d="M5 12h14"/>',
+  sangria_mas: '<path d="M3 5h18M11 10h10M11 14h10M3 19h18M3 9l4 3-4 3z"/>',
+  sangria_menos: '<path d="M3 5h18M11 10h10M11 14h10M3 19h18M7 9l-4 3 4 3z"/>',
+  interlineado: '<path d="M11 6h10M11 12h10M11 18h10M5 4v16M2.5 6.5 5 4l2.5 2.5M2.5 17.5 5 20l2.5-2.5"/>',
+  caracter: '<path d="M5 20h4.5a7 7 0 1 1 5 0H19"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   salir: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
   clases: '<path d="M4 5h7v14H4zM13 5h7v6h-7zM13 13h7v6h-7z"/>',

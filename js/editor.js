@@ -5,6 +5,7 @@ import {
   generateHTML, yXmlFragmentToProsemirrorJSON,
 } from '../vendor/editor.js';
 import { sb } from './sb.js';
+import { Parrafo, SaltoPagina, Indice } from './doc-extras.js';
 import { h, vaciar, icono, confirmar, abrirModal, campo, toast } from './ui.js';
 
 // ------------------------------------------------------------------ Imágenes privadas
@@ -38,6 +39,11 @@ const ImagenCrumb = Image.extend({
         parseHTML: (el) => el.style.width || el.getAttribute('data-ancho') || '100%',
         renderHTML: (a) => ({ style: `width: ${a.ancho}`, 'data-ancho': a.ancho }),
       },
+      alinear: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-alinear'),
+        renderHTML: (a) => (a.alinear ? { 'data-alinear': a.alinear } : {}),
+      },
     };
   },
   addNodeView() {
@@ -45,12 +51,14 @@ const ImagenCrumb = Image.extend({
       const img = document.createElement('img');
       img.alt = node.attrs.alt || '';
       img.style.width = node.attrs.ancho || '100%';
+      if (node.attrs.alinear) img.dataset.alinear = node.attrs.alinear;
       urlImagen(node.attrs.src).then((u) => { img.src = u; });
       return {
         dom: img,
         update: (n) => {
           if (n.type.name !== 'image') return false;
           img.style.width = n.attrs.ancho || '100%';
+          if (n.attrs.alinear) img.dataset.alinear = n.attrs.alinear; else delete img.dataset.alinear;
           if (n.attrs.src !== node.attrs.src) urlImagen(n.attrs.src).then((u) => { img.src = u; });
           node = n;
           return true;
@@ -109,7 +117,7 @@ const TamanoLetra = Extension.create({
 });
 
 export const extensionesBase = () => [
-  StarterKit.configure({ history: false }),
+  StarterKit.configure({ history: false, heading: { levels: [1, 2, 3, 4, 5, 6] } }),
   Underline, TextStyle, Color, FontFamily, TamanoLetra, Subscript, Superscript,
   Highlight.configure({ multicolor: true }),
   TextAlign.configure({ types: ['heading', 'paragraph'] }),
@@ -117,20 +125,21 @@ export const extensionesBase = () => [
   ImagenCrumb,
   Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
   TaskList, TaskItem.configure({ nested: true }),
+  Parrafo, SaltoPagina, Indice,
 ];
 
 // Doble seguridad contra pegar (además del bloqueo general de integridad.js)
-const propsAlumno = { handlePaste: () => true, handleDrop: () => true };
+export const propsAlumno = { handlePaste: () => true, handleDrop: () => true };
 
 // ------------------------------------------------------------------ Barra de herramientas
-const FUENTES = [['', 'Fuente'], ['Arial, Helvetica, sans-serif', 'Arial'], ['Georgia, serif', 'Georgia'], ['"Times New Roman", Times, serif', 'Times New Roman'],
+export const FUENTES = [['', 'Fuente'], ['Arial, Helvetica, sans-serif', 'Arial'], ['Georgia, serif', 'Georgia'], ['"Times New Roman", Times, serif', 'Times New Roman'],
   ['Verdana, Geneva, sans-serif', 'Verdana'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['"Courier New", monospace', 'Courier New'], ['"Comic Sans MS", cursive', 'Comic Sans']];
 const TAMANOS = ['', '10px', '12px', '14px', '16px', '18px', '20px', '24px', '28px', '32px', '40px', '48px'];
-const COLORES = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#ffffff', '#980000', '#ff0000', '#ff9900', '#ffff00',
+export const COLORES = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#ffffff', '#980000', '#ff0000', '#ff9900', '#ffff00',
   '#00ff00', '#00ffff', '#4a86e8', '#0000ff', '#9900ff', '#ff00ff', '#003794', '#38aa30', '#e06666', '#f6b26b', '#ffd966',
   '#93c47d', '#76a5af', '#6fa8dc', '#8e7cc3', '#c27ba0'];
 
-function paleta(alElegir, conNinguno) {
+export function paleta(alElegir, conNinguno) {
   const caja = h('div', { class: 'paleta oculto', role: 'dialog' });
   caja.append(...COLORES.map((c) => h('button', { type: 'button', class: 'muestra', title: c, style: { background: c }, onmousedown: (e) => e.preventDefault(), onclick: () => { caja.classList.add('oculto'); alElegir(c); } })));
   if (conNinguno) caja.append(h('button', { type: 'button', class: 'muestra-ninguno chico', onmousedown: (e) => e.preventDefault(), onclick: () => { caja.classList.add('oculto'); alElegir(null); } }, 'Sin color'));
@@ -269,54 +278,8 @@ function barraHerramientas(getEditor, { alSubirImagen, alImprimir } = {}) {
   return { barra: h('div', { class: 'herramientas-wrap' }, barra, contextual), actualizar };
 }
 
-// ------------------------------------------------------------------ Documento
-export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeImprimir }) {
-  let editor = null;
-  const hoja = h('div', { class: 'hoja' + (editable ? '' : ' solo-lectura') });
-  const fondo = h('div', { class: 'hoja-fondo' }, hoja);
-  const imprimir = () => {
-    const area = h('div', { class: 'area-impresion' });
-    area.innerHTML = editor.getHTML();
-    resolverImagenesEn(area);
-    document.body.append(area);
-    document.body.classList.add('imprimiendo');
-    setTimeout(() => {
-      window.print();
-      document.body.classList.remove('imprimiendo');
-      area.remove();
-    }, 600);
-  };
-  const { barra, actualizar } = barraHerramientas(() => editor, {
-    alSubirImagen: editable && trabajoId ? (f) => subirImagen(trabajoId, f) : null,
-    alImprimir: puedeImprimir ? imprimir : null,
-  });
-  editor = new Editor({
-    element: hoja,
-    editable,
-    extensions: [...extensionesBase(),
-      Placeholder.configure({ placeholder: 'Empezá a escribir acá. Todo lo que escribís se guarda solo.' }),
-      Collaboration.configure({ document: ydoc, field: 'documento' })],
-    editorProps: {
-      ...(alumno ? propsAlumno : {}),
-      attributes: { spellcheck: 'true', lang: 'es', 'aria-label': 'Documento' },
-      handleClickOn: (view, pos, node, nodePos, event) => {
-        const a = event.target.closest?.('a[href]');
-        if (a && (!editable || event.ctrlKey || event.metaKey)) { window.open(a.href, '_blank', 'noopener'); return true; }
-        return false;
-      },
-    },
-    onTransaction: actualizar,
-  });
-  const soloImprimir = !editable && puedeImprimir
-    ? h('div', { class: 'herramientas' }, h('button', { type: 'button', onclick: imprimir }, icono('imprimir'), 'Imprimir / PDF'))
-    : null;
-  const el = h('div', { class: 'editor-doc' }, editable ? barra : soloImprimir, fondo);
-  return {
-    el,
-    contarPalabras: () => (editor.state.doc.textContent.match(/\S+/g) || []).length,
-    destruir: () => editor.destroy(),
-  };
-}
+// ------------------------------------------------------------------ Documento (está en editor-doc.js)
+export { crearEditorDocumento } from './editor-doc.js';
 
 // ------------------------------------------------------------------ Presentación
 const TEMAS = [['azul', 'Azul colegio'], ['verde', 'Verde colegio'], ['claro', 'Claro'], ['noche', 'Noche']];
