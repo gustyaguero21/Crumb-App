@@ -522,27 +522,38 @@ html.osc .hoja .ProseMirror mark { color: inherit; }
 
 /* La hoja: tamaño de página real, márgenes, encabezado y pie */
 .hoja-escala { width: max-content; min-width: 100%; }
-.hoja.hoja-docs { position: relative; width: var(--hoja-ancho, 794px); max-width: none; min-height: 0; padding: var(--hoja-margen, 96px); margin: 0 auto; }
+.hoja.hoja-docs { position: relative; width: var(--hoja-ancho, 794px); max-width: none; min-height: 0; padding: 0 var(--hoja-margen, 96px); margin: 0 auto; }
 .hoja-docs .ProseMirror { min-height: 0; font-size: 11pt; line-height: 1.5; }
 .hoja-docs .hoja-cuerpo { position: relative; }
-.hoja-enc, .hoja-pie { display: none; position: relative; color: #4b5563; font-size: 10pt; }
-.hoja-docs.con-enc .hoja-enc { display: block; margin: calc(var(--hoja-margen) * -0.55) 0 calc(var(--hoja-margen) * 0.3); }
-.hoja-docs.con-pie .hoja-pie { display: block; margin: calc(var(--hoja-margen) * 0.3) 0 calc(var(--hoja-margen) * -0.55); }
-.hoja-enc .ProseMirror, .hoja-pie .ProseMirror { min-height: 1.6em; font-size: 10pt; line-height: 1.4; padding: 2px 0; }
-.hoja-docs:not(.solo-lectura) .hoja-enc, .hoja-docs:not(.solo-lectura) .hoja-pie { border: 1px dashed transparent; }
-.hoja-docs:not(.solo-lectura) .hoja-enc:hover, .hoja-docs:not(.solo-lectura) .hoja-pie:hover { border-color: #cbd5e1; }
-.hoja-docs.editando-enc .hoja-enc, .hoja-docs.editando-pie .hoja-pie { border-color: #4a86e8 !important; }
-.hoja-docs.editando-enc .hoja-enc::after, .hoja-docs.editando-pie .hoja-pie::after { content: attr(data-etiqueta); position: absolute; left: -1px; background: #4a86e8; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 3px; }
-.hoja-enc::after { bottom: -18px; } .hoja-pie::after { top: -18px; }
-.num-pagina { display: none; position: absolute; left: var(--hoja-margen); right: var(--hoja-margen); font: 10pt Arial, sans-serif; color: #4b5563; pointer-events: none; }
+.hoja-docs .hoja-cuerpo > .ProseMirror { position: relative; }
+.hoja-docs .hoja-cuerpo .ProseMirror p { margin: 0 0 .4em; }
+/* Encabezado y pie: ocupan todo el margen de arriba y de abajo, a lo ancho de la hoja */
+.hoja-enc, .hoja-pie { position: relative; color: #374151; box-sizing: border-box; min-height: var(--hoja-margen, 96px); }
+.hoja-enc { padding: 48px 0 12px; }
+.hoja-pie { padding: 12px 0 48px; display: flex; flex-direction: column; justify-content: flex-end; }
+.hoja-enc .ProseMirror, .hoja-pie .ProseMirror { min-height: 1.5em; font-size: 10pt; line-height: 1.4; }
+.hoja-enc .ProseMirror p, .hoja-pie .ProseMirror p, .copia p { margin: 0; }
+.hoja-enc .ProseMirror img, .hoja-pie .ProseMirror img, .copia img { max-height: 160px; object-fit: contain; }
+.hoja-docs:not(.editando-enc) .hoja-enc .is-editor-empty::before, .hoja-docs:not(.editando-pie) .hoja-pie .is-editor-empty::before { content: none !important; }
+.hoja-docs:not(.solo-lectura) .hoja-enc, .hoja-docs:not(.solo-lectura) .hoja-pie { cursor: text; }
+.hoja-docs:not(.solo-lectura) .hoja-enc:hover, .hoja-docs:not(.solo-lectura) .hoja-pie:hover { background: rgba(74, 134, 232, .04); }
+.hoja-docs.editando-enc .hoja-enc { border-bottom: 1px solid #4a86e8; }
+.hoja-docs.editando-pie .hoja-pie { border-top: 1px solid #4a86e8; }
+.hoja-docs.editando-enc .hoja-enc::after, .hoja-docs.editando-pie .hoja-pie::after { content: attr(data-etiqueta); position: absolute; left: 0; background: #4a86e8; color: #fff; font: 11px Arial, sans-serif; padding: 2px 8px; border-radius: 3px; }
+.hoja-enc::after { bottom: -20px; } .hoja-pie::after { top: -20px; }
+.num-pagina { display: none; position: absolute; left: 0; right: 0; font: 10pt Arial, sans-serif; color: #4b5563; pointer-events: none; }
 .num-pagina.visible { display: block; }
 .num-pagina.derecha { text-align: right; } .num-pagina.centro { text-align: center; } .num-pagina.izquierda { text-align: left; }
-.hoja-enc + .num-pagina { top: 14px; }
-.hoja-pie + .num-pagina { bottom: 14px; }
-.hoja-docs .hoja-cuerpo .ProseMirror p { margin: 0 0 .4em; }
-.hoja-marcas { position: absolute; inset: 0; pointer-events: none; }
-.hoja-marcas .corte { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #c7d0dc; }
-.hoja-marcas .corte span { position: absolute; right: 6px; top: -18px; font: 11px Arial, sans-serif; color: #94a3b8; }
+.hoja-enc .num-pagina, .zona-enc .num-pagina { top: 22px; }
+.hoja-pie .num-pagina, .zona-pie .num-pagina { bottom: 22px; }
+/* Corte entre hojas: fin de una página (pie) + espacio gris + comienzo de la siguiente (encabezado) */
+.corte-hoja { margin: 0 calc(var(--hoja-margen, 96px) * -1); user-select: none; cursor: default; }
+.corte-hoja .zona-pie, .corte-hoja .zona-enc { position: relative; padding: 0 var(--hoja-margen, 96px); box-sizing: border-box; overflow: hidden; background: #fff; color: #374151; font-size: 10pt; line-height: 1.4; }
+.corte-hoja .zona-pie { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 48px; }
+.corte-hoja .zona-enc { padding-top: 48px; }
+.corte-hoja .separacion { height: 22px; background: #eef1f5; box-shadow: inset 0 6px 6px -6px rgba(0, 0, 0, .25), inset 0 -6px 6px -6px rgba(0, 0, 0, .25); margin: 0 -2px; }
+html.osc .corte-hoja .separacion { background: #0b1220; }
+.hoja-docs .copia { cursor: text; }
 .ProseMirror .salto-pagina { height: 0; border-top: 2px dashed #94a3b8; margin: 18px 0; position: relative; }
 .ProseMirror .salto-pagina::after { content: 'Salto de página'; position: absolute; left: 50%; top: -9px; transform: translateX(-50%); background: #fff; color: #64748b; font: 11px Arial, sans-serif; padding: 0 8px; }
 .ProseMirror .salto-pagina.ProseMirror-selectednode { border-color: #4a86e8; }
@@ -570,11 +581,9 @@ html.osc .hoja .ProseMirror mark { color: inherit; }
 .tabla-simple td { padding: 8px 4px; border-bottom: 1px solid var(--borde); }
 
 @media (max-width: 720px) {
-  .hoja.hoja-docs { width: 100%; padding: 22px 18px; }
+  .hoja.hoja-docs { width: 100%; padding: 0 18px; --hoja-margen: 18px; }
+  .hoja-enc { padding-top: 16px; min-height: 40px; } .hoja-pie { padding-bottom: 16px; min-height: 40px; }
   .hoja-escala { width: auto; zoom: 1 !important; }
-  .hoja-docs.con-enc .hoja-enc { margin: -8px 0 12px; }
-  .hoja-docs.con-pie .hoja-pie { margin: 12px 0 -8px; }
-  .num-pagina { left: 18px; right: 18px; }
   .herramientas .sel-zoom { display: none; }
 }
 
