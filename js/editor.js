@@ -47,22 +47,69 @@ const ImagenCrumb = Image.extend({
     };
   },
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, editor, getPos }) => {
       const img = document.createElement('img');
+      const caja = document.createElement('span');
+      caja.className = 'img-caja';
+      caja.append(img);
       img.alt = node.attrs.alt || '';
-      img.style.width = node.attrs.ancho || '100%';
-      if (node.attrs.alinear) img.dataset.alinear = node.attrs.alinear;
+      const aplicar = (n) => {
+        caja.style.width = n.attrs.ancho || '100%';
+        if (n.attrs.alinear) caja.dataset.alinear = n.attrs.alinear; else delete caja.dataset.alinear;
+      };
+      aplicar(node);
       urlImagen(node.attrs.src).then((u) => { img.src = u; });
+      // Tiradores para cambiar el tamaño arrastrando (como en Google Docs)
+      if (editor.isEditable) {
+        for (const lado of ['ne', 'nw', 'se', 'sw', 'e', 'w']) {
+          const t = document.createElement('span');
+          t.className = 'img-tirador ' + lado;
+          t.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const contenedor = caja.parentElement?.closest('.ProseMirror, td, th') || caja.parentElement;
+            const anchoMax = contenedor.getBoundingClientRect().width || 1;
+            const inicioX = ev.clientX;
+            const inicioAncho = caja.getBoundingClientRect().width;
+            const signo = lado.includes('w') ? -1 : 1;
+            const factor = caja.dataset.alinear === 'izquierda' || caja.dataset.alinear === 'derecha' ? 1 : 2;   // centrada crece hacia los dos lados
+            t.setPointerCapture(ev.pointerId);
+            caja.classList.add('redimensionando');
+            let pct = null;
+            const mover = (e) => {
+              const ancho = Math.max(40, Math.min(anchoMax, inicioAncho + signo * (e.clientX - inicioX) * factor));
+              pct = Math.round(ancho / anchoMax * 100);
+              caja.style.width = pct + '%';
+            };
+            const soltar = () => {
+              t.removeEventListener('pointermove', mover);
+              t.removeEventListener('pointerup', soltar);
+              t.removeEventListener('pointercancel', soltar);
+              caja.classList.remove('redimensionando');
+              const pos = typeof getPos === 'function' ? getPos() : null;
+              if (pct != null && pos != null) {
+                editor.view.dispatch(editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ancho: pct + '%' }));
+              }
+            };
+            t.addEventListener('pointermove', mover);
+            t.addEventListener('pointerup', soltar);
+            t.addEventListener('pointercancel', soltar);
+          });
+          caja.append(t);
+        }
+      }
       return {
-        dom: img,
+        dom: caja,
         update: (n) => {
           if (n.type.name !== 'image') return false;
-          img.style.width = n.attrs.ancho || '100%';
-          if (n.attrs.alinear) img.dataset.alinear = n.attrs.alinear; else delete img.dataset.alinear;
+          aplicar(n);
           if (n.attrs.src !== node.attrs.src) urlImagen(n.attrs.src).then((u) => { img.src = u; });
           node = n;
           return true;
         },
+        selectNode: () => caja.classList.add('elegida'),
+        deselectNode: () => caja.classList.remove('elegida'),
+        ignoreMutation: () => true,
       };
     };
   },
