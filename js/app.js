@@ -86,6 +86,11 @@ async function mostrarRuta() {
     return;
   }
   if (!estado.perfil.activo) {
+    const { data: prof } = await sb.from('profesores').select('rol').eq('id', estado.usuario.id).maybeSingle();
+    if (prof?.rol === 'preceptor') {
+      vaciar(app, pantallaMensaje('Crumb es para profesores y alumnos', 'Tu cuenta de preceptor se usa solo en Planillas.'));
+      return;
+    }
     vaciar(app, pantallaMensaje('Tu cuenta está pausada', 'Hablá con el administrador del colegio para reactivarla.'));
     return;
   }
