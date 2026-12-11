@@ -615,3 +615,16 @@ html.osc .grilla-tabla button.act { background: #1e3a8a; }
   .herramientas > * { flex: none; }
 }
 .herramientas-wrap:not(:has(.herramientas)) .barra-menu { border-bottom: 1px solid var(--borde); }
+
+/* Imágenes con tamaño ajustable (arrastrando las esquinas) */
+.ProseMirror .img-caja { position: relative; display: block; margin-left: auto; margin-right: auto; max-width: 100%; line-height: 0; }
+.ProseMirror .img-caja[data-alinear="izquierda"] { margin-left: 0; margin-right: auto; }
+.ProseMirror .img-caja[data-alinear="derecha"] { margin-left: auto; margin-right: 0; }
+.ProseMirror .img-caja img { width: 100%; height: auto; display: block; margin: 0; }
+.ProseMirror .img-caja.elegida { outline: 2px solid #4a86e8; }
+.img-tirador { display: none; position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid #4a86e8; border-radius: 2px; z-index: 2; touch-action: none; }
+.img-caja.elegida .img-tirador, .img-caja.redimensionando .img-tirador { display: block; }
+.img-tirador.ne { top: -7px; right: -7px; cursor: nesw-resize; } .img-tirador.sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.img-tirador.nw { top: -7px; left: -7px; cursor: nwse-resize; } .img-tirador.se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+.img-tirador.e { top: calc(50% - 6px); right: -7px; cursor: ew-resize; } .img-tirador.w { top: calc(50% - 6px); left: -7px; cursor: ew-resize; }
+@media (pointer: coarse) { .img-tirador { width: 20px; height: 20px; } .img-tirador.ne, .img-tirador.nw { top: -11px; } .img-tirador.se, .img-tirador.sw { bottom: -11px; } }
