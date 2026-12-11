@@ -57,6 +57,16 @@ const ImagenCrumb = Image.extend({
         caja.style.width = n.attrs.ancho || '100%';
         if (n.attrs.alinear) caja.dataset.alinear = n.attrs.alinear; else delete caja.dataset.alinear;
       };
+      // En el encabezado y el pie (alto fijo), la imagen no puede pasarse de alto
+      const limitar = () => {
+        const zona = caja.closest('.hoja-enc, .hoja-pie');
+        if (!zona || !img.naturalWidth) { caja.style.maxWidth = ''; return; }
+        const est = getComputedStyle(zona);
+        const altoZona = zona.clientHeight - parseFloat(est.paddingTop) - parseFloat(est.paddingBottom) - 4;
+        caja.style.maxWidth = Math.max(30, altoZona * img.naturalWidth / img.naturalHeight) + 'px';
+      };
+      img.addEventListener('load', limitar);
+      requestAnimationFrame(limitar);
       aplicar(node);
       urlImagen(node.attrs.src).then((u) => { img.src = u; });
       // Tiradores para cambiar el tamaño arrastrando (como en Google Docs)
@@ -77,7 +87,15 @@ const ImagenCrumb = Image.extend({
             caja.classList.add('redimensionando');
             let pct = null;
             const mover = (e) => {
-              const ancho = Math.max(40, Math.min(anchoMax, inicioAncho + signo * (e.clientX - inicioX) * factor));
+              // En el encabezado y el pie la imagen no puede ser más alta que la zona (son de alto fijo)
+              const zona = caja.closest('.hoja-enc, .hoja-pie');
+              let tope = anchoMax;
+              if (zona && img.naturalWidth && img.naturalHeight) {
+                const est = getComputedStyle(zona);
+                const altoZona = zona.clientHeight - parseFloat(est.paddingTop) - parseFloat(est.paddingBottom) - 4;
+                tope = Math.min(anchoMax, altoZona * img.naturalWidth / img.naturalHeight);
+              }
+              const ancho = Math.max(30, Math.min(tope, inicioAncho + signo * (e.clientX - inicioX) * factor));
               pct = Math.round(ancho / anchoMax * 100);
               caja.style.width = pct + '%';
             };
@@ -103,6 +121,7 @@ const ImagenCrumb = Image.extend({
         update: (n) => {
           if (n.type.name !== 'image') return false;
           aplicar(n);
+          limitar();
           if (n.attrs.src !== node.attrs.src) urlImagen(n.attrs.src).then((u) => { img.src = u; });
           node = n;
           return true;

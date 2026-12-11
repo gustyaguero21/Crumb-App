@@ -2,7 +2,7 @@
 // encabezado y pie de página, números de página, páginas, configuración de página, zoom,
 // estilos de párrafo, interlineado, sangrías, buscar y reemplazar, índice, caracteres especiales,
 // recuento de palabras, tablas, imágenes y descarga en Word (docentes).
-import { Editor, Extension, Collaboration, Placeholder, Plugin, PluginKey, Decoration, DecorationSet } from '../vendor/editor.js';
+import { Editor, Extension, Collaboration, Placeholder, Plugin, PluginKey, Decoration, DecorationSet, TextSelection } from '../vendor/editor.js';
 import { extensionesBase, subirImagen, resolverImagenesEn, paleta, FUENTES } from './editor.js';
 import { Busqueda, titulosDe } from './doc-extras.js';
 import { h, vaciar, icono, abrirModal, campo, toast } from './ui.js';
@@ -79,6 +79,13 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
     const copia = (ed2, clase) => {
       const d = h('div', { class: 'copia ' + clase });
       d.innerHTML = ed2.getHTML();   // HTML generado por el editor
+      const zona = clase === 'copia-enc' ? enc : pie;
+      const est = getComputedStyle(zona);
+      const altoZona = zona.clientHeight - parseFloat(est.paddingTop) - parseFloat(est.paddingBottom) - 4;
+      d.querySelectorAll('img').forEach((im) => {
+        im.style.maxHeight = 'none';
+        im.addEventListener('load', () => { im.style.maxWidth = Math.max(30, altoZona * im.naturalWidth / im.naturalHeight) + 'px'; });
+      });
       resolverImagenesEn(d);
       d.addEventListener('mousedown', (e) => { if (editable) { e.preventDefault(); ed2.commands.focus('end'); } });
       return d;
@@ -92,6 +99,32 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       h('div', { class: 'zona-enc', style: { height: enc.offsetHeight + 'px' } }, copia(edEnc, 'copia-enc'), num('enc')));
   }
 
+  // Siempre queda un renglón para escribir al final (por ejemplo, después de un logo en el encabezado)
+  const RenglonFinal = Extension.create({
+    name: 'renglonFinal',
+    addProseMirrorPlugins() {
+      return [new Plugin({
+        appendTransaction: (trs, viejo, nuevo) => {
+          if (!trs.some((t) => t.docChanged)) return null;
+          const ultimo = nuevo.doc.lastChild;
+          if (ultimo && ultimo.type.name !== 'paragraph') return nuevo.tr.insert(nuevo.doc.content.size, nuevo.schema.nodes.paragraph.create()).setMeta('addToHistory', false);
+          return null;
+        },
+      })];
+    },
+  });
+
+  // Inserta la imagen y deja el cursor DESPUÉS (si no, al escribir se reemplaza la imagen)
+  function insertarImagen(e, nodo, pos) {
+    const c = e.chain().focus();
+    (pos != null ? c.insertContentAt(pos, nodo) : c.insertContent(nodo))
+      .command(({ tr }) => {
+        const sel = tr.selection;
+        if (sel.node) tr.setSelection(TextSelection.near(tr.doc.resolve(sel.to), 1));
+        return true;
+      }).run();
+  }
+
   // ---------------- Pegar o arrastrar imágenes (también los alumnos). El texto pegado sigue bloqueado para ellos.
   const imagenesDe = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith('image/'));
   async function pegarImagenes(editorDestino, archivos, pos) {
@@ -99,9 +132,8 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       toast('Subiendo imagen…');
       try {
         const src = await subirImagen(trabajoId, f);
-        const nodo = { type: 'image', attrs: { src, alt: (f.name || 'imagen').replace(/\.[^.]+$/, '') } };
-        if (pos != null) editorDestino.chain().focus().insertContentAt(pos, nodo).run();
-        else editorDestino.chain().focus().insertContent(nodo).run();
+        const nodo = { type: 'image', attrs: { src, alt: (f.name || 'imagen').replace(/\.[^.]+$/, ''), ...(editorDestino !== principal ? { ancho: '25%', alinear: 'izquierda' } : {}) } };
+        insertarImagen(editorDestino, nodo, pos);
       } catch (e) { toast(e.message, true); }
     }
   }
@@ -140,9 +172,9 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
       },
     },
   }); return yo; };
-  const principal = base('documento', 'Empezá a escribir acá. Todo lo que escribís se guarda solo.', [Busqueda, Paginacion]);
-  const edEnc = base('encabezado', 'Encabezado: escribí o pegá un logo');
-  const edPie = base('pie', 'Pie de página');
+  const principal = base('documento', 'Empezá a escribir acá. Todo lo que escribís se guarda solo.', [Busqueda, Paginacion, RenglonFinal]);
+  const edEnc = base('encabezado', 'Encabezado: escribí o pegá un logo', [RenglonFinal]);
+  const edPie = base('pie', 'Pie de página', [RenglonFinal]);
   cuerpo.append(principal.options.element);
   enc.append(edEnc.options.element, numEnc);
   pie.append(edPie.options.element, numPie);
@@ -168,7 +200,7 @@ export function crearEditorDocumento({ ydoc, editable, alumno, trabajoId, puedeI
     toast('Subiendo imagen…');
     try {
       const src = await subirImagen(trabajoId, f);
-      ed().chain().focus().setImage({ src, alt: f.name.replace(/\.[^.]+$/, '') }).run();
+      insertarImagen(ed(), { type: 'image', attrs: { src, alt: f.name.replace(/\.[^.]+$/, ''), ...(ed() !== principal ? { ancho: '25%', alinear: 'izquierda' } : {}) } });
     } catch (e) { toast(e.message, true); }
   });
 
