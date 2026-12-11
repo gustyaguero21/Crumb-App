@@ -22,3 +22,6 @@ export { default as TaskItem } from '@tiptap/extension-task-item';
 export { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import * as Y from 'yjs';
 export { Y };
+export { Node } from '@tiptap/core';
+export { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+export { Decoration, DecorationSet } from '@tiptap/pm/view';
