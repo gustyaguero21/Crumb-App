@@ -11,9 +11,61 @@ export function tipoDeArchivo(nombre = '', mime = '') {
   const ext = nombre.toLowerCase().split('.').pop();
   if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (ext === 'docx') return 'docx';
-  if (['txt', 'md', 'csv'].includes(ext) || mime.startsWith('text/')) return 'texto';
+  if (['pptx', 'xlsx', 'odt', 'odp', 'ods'].includes(ext)) return 'office';
+  if (['txt', 'md', 'csv', 'tsv', 'json', 'html', 'htm', 'xml', 'rtf'].includes(ext) || mime.startsWith('text/')) return 'texto';
   if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return 'imagen';
   return 'otro';
+}
+
+// ---- Lector mínimo de ZIP (pptx, xlsx, odt… son ZIP con XML adentro)
+async function archivosDeZip(buffer, filtro) {
+  const v = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  let fin = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--) if (v.getUint32(i, true) === 0x06054b50) { fin = i; break; }
+  if (fin < 0) throw new Error('El archivo está dañado o no es un documento de Office');
+  const total = v.getUint16(fin + 10, true);
+  let p = v.getUint32(fin + 16, true);
+  const dec = new TextDecoder();
+  const salida = [];
+  for (let n = 0; n < total; n++) {
+    if (v.getUint32(p, true) !== 0x02014b50) break;
+    const metodo = v.getUint16(p + 10, true);
+    const tamComp = v.getUint32(p + 20, true);
+    const largoNombre = v.getUint16(p + 28, true);
+    const largoExtra = v.getUint16(p + 30, true);
+    const largoComent = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    const nombre = dec.decode(bytes.subarray(p + 46, p + 46 + largoNombre));
+    p += 46 + largoNombre + largoExtra + largoComent;
+    if (!filtro(nombre)) continue;
+    const ini = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+    const datos = bytes.subarray(ini, ini + tamComp);
+    let texto;
+    if (metodo === 0) texto = dec.decode(datos);
+    else if (metodo === 8) texto = await new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    else continue;
+    salida.push({ nombre, texto });
+  }
+  return salida;
+}
+const textoDeXml = (xml, etiqueta) => [...xml.matchAll(new RegExp(`<${etiqueta}[^>]*>([^<]*)</${etiqueta}>`, 'g'))]
+  .map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')).join(' ');
+async function textoDeOffice(buffer, ext) {
+  const num = (n) => parseInt(n.match(/(\d+)\.xml$/)?.[1] || '0', 10);
+  if (ext === 'pptx') {
+    const diapos = (await archivosDeZip(buffer, (n) => /^ppt\/(slides\/slide|notesSlides\/notesSlide)\d+\.xml$/.test(n)))
+      .sort((a, b) => (a.nombre.includes('notes') - b.nombre.includes('notes')) || num(a.nombre) - num(b.nombre));
+    return diapos.map((d) => ({ pagina: d.nombre.includes('notes') ? null : num(d.nombre), texto: (d.nombre.includes('notes') ? 'Notas: ' : '') + textoDeXml(d.texto.replace(/<\/a:p>/g, '\n</a:p>'), 'a:t') })).filter((x) => x.texto.trim());
+  }
+  if (ext === 'xlsx') {
+    const partes = await archivosDeZip(buffer, (n) => n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    const comunes = textoDeXml(partes.find((x) => x.nombre === 'xl/sharedStrings.xml')?.texto || '', 't');
+    const numeros = partes.filter((x) => x.nombre.includes('worksheets')).map((x) => textoDeXml(x.texto, 't') + ' ' + textoDeXml(x.texto, 'v')).join(' ');
+    return [{ pagina: null, texto: (comunes + '\n' + numeros).slice(0, MAX_CARACTERES) }];
+  }
+  const contenido = (await archivosDeZip(buffer, (n) => n === 'content.xml'))[0]?.texto || '';
+  return [{ pagina: null, texto: contenido.replace(/<\/text:(p|h)>/g, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, MAX_CARACTERES) }];
 }
 
 /** ¿Crumb puede leer este tipo de archivo? */
@@ -73,10 +125,35 @@ export async function indexarMaterial(material, archivo = null) {
   let paginas = [];
   if (tipo === 'pdf') paginas = await textoDePdf(await archivo.arrayBuffer());
   else if (tipo === 'docx') paginas = await textoDeDocx(await archivo.arrayBuffer());
-  else if (tipo === 'texto') paginas = [{ pagina: null, texto: (await archivo.text()).slice(0, MAX_CARACTERES) }];
+  else if (tipo === 'office') paginas = await textoDeOffice(await archivo.arrayBuffer(), (material.storage_path || '').toLowerCase().split('.').pop());
+  else if (tipo === 'texto') {
+    let t = await archivo.text();
+    if (/\.(html?|xml)$/i.test(material.storage_path || '')) t = t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ');
+    if (/\.rtf$/i.test(material.storage_path || '')) t = t.replace(/\\[a-z]+-?\d* ?|[{}]/gi, ' ');
+    paginas = [{ pagina: null, texto: t.replace(/[ \t]+/g, ' ').slice(0, MAX_CARACTERES) }];
+  }
 
   const caracteres = paginas.reduce((s, p) => s + p.texto.length, 0);
   // Pocas letras = probablemente escaneado o una imagen: que lo lea la IA (OCR)
-  const ocr = tipo === 'imagen' || caracteres < 200;
+  const ocr = tipo === 'imagen' || (tipo === 'pdf' && caracteres < 200);
+  if (!ocr && caracteres === 0) throw new Error('El archivo no tiene texto para leer');
   return funcion('crumb-indexar', { material_id: material.id, paginas: ocr ? [] : paginas, ocr });
+}
+
+/**
+ * Sube un archivo como material (de la clase o de una tarea) y, si Crumb lo puede leer, lo prepara para la IA.
+ * Devuelve el material creado. La lectura para la IA sigue en segundo plano (promesa "lectura").
+ */
+export async function subirMaterial({ claseId, tareaId = null, archivo, perfilId }) {
+  if (archivo.size > 25 * 1024 * 1024) throw new Error(`"${archivo.name}" pesa más de 25 MB`);
+  const limpio = archivo.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '_').slice(-80);
+  const ruta = `${claseId}/${crypto.randomUUID()}-${limpio}`;
+  ok(await sb.storage.from(BUCKET).upload(ruta, archivo, { contentType: archivo.type || 'application/octet-stream' }));
+  const indexable = sePuedeIndexar(archivo.name, archivo.type);
+  const m = ok(await sb.from('crumb_materiales').insert({
+    clase_id: claseId, tarea_id: tareaId, titulo: archivo.name.replace(/\.[^.]+$/, '').slice(0, 160) || 'Material', tipo: 'archivo', storage_path: ruta,
+    mime: archivo.type || null, tamano: archivo.size, usar_en_ia: indexable, estado_ia: indexable ? 'pendiente' : 'no_aplica', subido_por: perfilId,
+  }).select('*').single());
+  const lectura = indexable ? indexarMaterial(m, archivo) : Promise.resolve({ estado: 'no_aplica' });
+  return { material: m, lectura };
 }

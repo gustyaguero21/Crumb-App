@@ -758,3 +758,16 @@ html.osc .sl-mini { background: transparent; }
 }
 html.osc .sl-tema, html.osc .sl-mini-nueva, html.osc .sl-acciones-diapo button { background: transparent; }
 .sl-escenario:focus { outline: none; }
+
+/* Material de una tarea */
+.tarea-ia { border: 1px solid var(--borde); border-radius: 10px; padding: 12px; margin-top: 8px; background: rgba(56, 170, 48, .05); }
+.tarea-ia.oculto { display: none; }
+.adjuntos { display: flex; flex-wrap: wrap; gap: 6px; }
+.adjunto { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--borde); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: .86rem; background: var(--fondo-card, #fff); max-width: 100%; }
+.adjunto > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.adjunto b { font-size: .7rem; color: var(--suave); }
+.adjunto button { min-height: 26px; min-width: 26px; padding: 2px; }
+.material-tarea { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--borde); }
+.material-tarea h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 0 0 6px; }
+.material-tarea h3 svg { width: 18px; height: 18px; }
+html.osc .adjunto { background: #111c33; }

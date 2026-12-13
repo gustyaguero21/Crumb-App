@@ -344,7 +344,7 @@ begin
           left(coalesce(nullif(trim(new.nombre), ''), nullif(split_part(coalesce(new.email, ''), '@', 1), ''), 'Docente'), 80),
           left(coalesce(trim(new.apellido), ''), 80),
           case when new.rol = 'superadmin' then 'superadmin' else 'docente' end,
-          coalesce(new.activo, true))
+          coalesce(new.activo, true) and new.rol is distinct from 'preceptor')   -- los preceptores no entran a Crumb
   on conflict (id) do update set
     email = excluded.email, nombre = excluded.nombre, apellido = excluded.apellido,
     rol = excluded.rol, activo = excluded.activo;
@@ -360,7 +360,7 @@ select p.id, lower(coalesce(p.email, '')),
        left(coalesce(nullif(trim(p.nombre), ''), nullif(split_part(coalesce(p.email, ''), '@', 1), ''), 'Docente'), 80),
        left(coalesce(trim(p.apellido), ''), 80),
        case when p.rol = 'superadmin' then 'superadmin' else 'docente' end,
-       coalesce(p.activo, true)
+       coalesce(p.activo, true) and p.rol is distinct from 'preceptor'
 from public.profesores p
 on conflict (id) do update set email = excluded.email, nombre = excluded.nombre, apellido = excluded.apellido,
   rol = excluded.rol, activo = excluded.activo;
@@ -531,6 +531,26 @@ begin
 end $$;
 
 -- Pausar o reactivar a un alumno (superadmin o administración de Planillas)
+-- Eliminar un alumno para siempre (cuenta, membresías, chats y trabajos que eran solo suyos)
+create or replace function public.crumb_borrar_alumno(p_usuario uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_trabajos uuid[];
+begin
+  if not (crumb_es_superadmin() or public.es_admin()) then raise exception 'Sin permiso'; end if;
+  if not exists (select 1 from crumb_perfiles where id = p_usuario and rol = 'alumno') then
+    raise exception 'Desde Crumb solo se eliminan alumnos. El personal se gestiona en Planillas.';
+  end if;
+  -- trabajos donde es el único integrante
+  select coalesce(array_agg(tm.trabajo_id), '{}') into v_trabajos
+  from crumb_trabajo_miembros tm
+  where tm.usuario_id = p_usuario
+    and not exists (select 1 from crumb_trabajo_miembros o where o.trabajo_id = tm.trabajo_id and o.usuario_id <> p_usuario);
+  delete from crumb_trabajos where id = any(v_trabajos);
+  delete from auth.users where id = p_usuario;   -- borra en cascada su perfil, membresías, chats y mensajes
+end $$;
+revoke all on function public.crumb_borrar_alumno(uuid) from public, anon;
+grant execute on function public.crumb_borrar_alumno(uuid) to authenticated;
+
 create or replace function public.crumb_pausar_alumno(p_usuario uuid, p_pausar boolean) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -713,15 +733,7 @@ create trigger crumb_doc_tocado after insert on public.crumb_doc_cambios
   for each row execute function public.crumb_doc_tocado();
 
 -- Usado por la Edge Function de Crumb IA (con service role)
-create or replace function public.crumb_buscar_fragmentos(p_clase uuid, p_embedding vector(768), p_cantidad int default 6)
-returns table (id bigint, material_id uuid, titulo text, contenido text, similitud float)
-language sql stable set search_path = public, extensions as $$
-  select f.id, f.material_id, m.titulo, f.contenido, 1 - (f.embedding <=> p_embedding) as similitud
-  from crumb_fragmentos f join crumb_materiales m on m.id = f.material_id
-  where f.clase_id = p_clase and m.usar_en_ia and f.embedding is not null
-  order by f.embedding <=> p_embedding
-  limit least(p_cantidad, 12)
-$$;
+-- (la búsqueda en el material está al final, junto con el material de cada tarea)
 
 -- ¿Puede publicar (o responder) en el muro de la clase?
 create or replace function public.crumb_muro_puede(p_clase uuid, p_responder boolean) returns boolean
@@ -1138,3 +1150,56 @@ create policy crumb_trabajos_leer on storage.objects for select to authenticated
   using (bucket_id = 'crumb-trabajos' and public.crumb_puede_ver_trabajo(public.crumb_clase_de_ruta(name)));
 create policy crumb_trabajos_subir on storage.objects for insert to authenticated
   with check (bucket_id = 'crumb-trabajos' and public.crumb_es_del_trabajo(public.crumb_clase_de_ruta(name)));
+
+
+-- Material que pertenece a una tarea (si es null, es material general de la clase)
+alter table public.crumb_materiales add column if not exists tarea_id uuid references public.crumb_tareas (id) on delete cascade;
+create index if not exists crumb_materiales_tarea on public.crumb_materiales (tarea_id);
+
+-- La tarea tiene que ser de la misma clase que el material
+create or replace function public.crumb_material_tarea_ok() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.tarea_id is not null and not exists (select 1 from crumb_tareas t where t.id = new.tarea_id and t.clase_id = new.clase_id) then
+    raise exception 'La tarea no es de esta clase';
+  end if;
+  return new;
+end $$;
+drop trigger if exists crumb_material_tarea_ok on public.crumb_materiales;
+create trigger crumb_material_tarea_ok before insert or update on public.crumb_materiales
+  for each row execute function public.crumb_material_tarea_ok();
+
+-- Indicaciones del profe para Crumb IA (los alumnos NO las pueden leer)
+create table if not exists public.crumb_tareas_ia (
+  tarea_id uuid primary key references public.crumb_tareas (id) on delete cascade,
+  instrucciones text not null default '' check (char_length(instrucciones) <= 6000),
+  actualizado_at timestamptz not null default now()
+);
+alter table public.crumb_tareas_ia enable row level security;
+drop policy if exists docente on public.crumb_tareas_ia;
+create policy docente on public.crumb_tareas_ia for all to authenticated
+  using (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)))
+  with check (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)));
+revoke all on public.crumb_tareas_ia from anon, authenticated;
+grant select, delete on public.crumb_tareas_ia to authenticated;
+grant insert (tarea_id, instrucciones, actualizado_at), update (instrucciones, actualizado_at) on public.crumb_tareas_ia to authenticated;
+grant all on public.crumb_tareas_ia to service_role;
+
+-- El docente puede indicar la tarea al subir material
+grant insert (clase_id, tarea_id, titulo, tipo, storage_path, url, mime, tamano, usar_en_ia, estado_ia, subido_por)
+  on public.crumb_materiales to authenticated;
+
+-- Búsqueda en el material: general de la clase, o solo el de una tarea
+drop function if exists public.crumb_buscar_fragmentos(uuid, vector, int);
+create or replace function public.crumb_buscar_fragmentos(p_clase uuid, p_embedding vector(768), p_cantidad int default 6, p_tarea uuid default null)
+returns table (id bigint, material_id uuid, titulo text, contenido text, similitud float)
+language sql stable set search_path = public, extensions as $$
+  select f.id, f.material_id, m.titulo, f.contenido, 1 - (f.embedding <=> p_embedding) as similitud
+  from crumb_fragmentos f join crumb_materiales m on m.id = f.material_id
+  where f.clase_id = p_clase and m.usar_en_ia and f.embedding is not null
+    and (p_tarea is null or m.tarea_id = p_tarea)
+  order by f.embedding <=> p_embedding
+  limit least(p_cantidad, 12)
+$$;
+revoke all on function public.crumb_buscar_fragmentos(uuid, vector, int, uuid) from public, anon;
+grant execute on function public.crumb_buscar_fragmentos(uuid, vector, int, uuid) to authenticated, service_role;

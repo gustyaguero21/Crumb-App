@@ -3,6 +3,7 @@ import { sb, ok, rpc, estado, esSuperadmin } from '../sb.js';
 import { h, vaciar, icono, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, avatar } from '../ui.js';
 import { fijarContexto } from '../integridad.js';
 import { editarTarea } from './clase.js';
+import { BUCKET, indexarMaterial } from '../indexar.js';
 
 export async function render(main, [tareaId]) {
   vaciar(main, cargando());
@@ -15,6 +16,7 @@ export async function render(main, [tareaId]) {
 
   const vencida = tarea.vence_at && new Date(tarea.vence_at) < new Date();
   const zona = h('div');
+  const zonaMaterial = h('div');
   vaciar(main,
     h('div', { class: 'migas' }, h('a', { href: '#/' }, 'Mis clases'), '›', h('a', { href: `#/clase/${clase.id}` }, clase.nombre), '›', h('span', null, tarea.titulo)),
     h('div', { class: 'card', style: { borderTop: `5px solid ${clase.color}` } },
@@ -31,8 +33,10 @@ export async function render(main, [tareaId]) {
             try { ok(await sb.from('crumb_tareas').delete().eq('id', tarea.id)); toast('Tarea borrada'); location.hash = `#/clase/${clase.id}`; } catch (e) { avisarError(e); }
           } }, icono('papelera'))) : null),
       tarea.consigna ? h('p', { class: 'consigna' }, tarea.consigna) : h('p', { class: 'muted' }, 'Sin consigna escrita.'),
-      vencida && !soyDocente ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null),
+      vencida && !soyDocente ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null,
+      zonaMaterial),
     zona);
+  materialDeTarea(zonaMaterial, tarea, soyDocente);
 
   if (soyDocente) await vistaDocente(zona, tarea);
   else await vistaAlumno(zona, tarea);
@@ -92,4 +96,31 @@ async function vistaDocente(zona, tarea) {
     sinEmpezar.length ? h('div', { class: 'card' },
       h('h2', { style: { marginBottom: '10px' } }, 'Sin empezar'),
       h('p', null, sinEmpezar.map(nombreDe).join(' · '))) : null);
+}
+
+// Material que el profe subió para esta tarea (lo ven todos; Crumb IA lo usa para explicar)
+async function materialDeTarea(cont, tarea, soyDocente) {
+  let lista = [];
+  try { lista = ok(await sb.from('crumb_materiales').select('id, titulo, storage_path, mime, estado_ia, error_ia, tipo, url').eq('tarea_id', tarea.id).order('creado_at')); } catch { return; }
+  if (!lista.length) return;
+  const ESTADOS = { pendiente: ['ambar', 'Crumb: pendiente'], procesando: ['azul', 'Crumb: leyendo…'], listo: ['verde', 'Crumb lo usa'], error: ['rojo', 'Crumb: error'], no_aplica: ['', 'Crumb no lo lee'] };
+  const abrir = async (m) => {
+    try { window.open(ok(await sb.storage.from(BUCKET).createSignedUrl(m.storage_path, 600)).signedUrl, '_blank', 'noopener'); } catch (e) { avisarError(e); }
+  };
+  vaciar(cont, h('div', { class: 'material-tarea' },
+    h('h3', null, icono('archivo'), 'Material de la tarea'),
+    !soyDocente ? h('p', { class: 'muted' }, 'Si algo no se entiende, preguntale a Crumb IA: conoce este material.') : null,
+    h('div', { class: 'lista' }, lista.map((m) => {
+      const [color, texto] = ESTADOS[m.estado_ia] || ESTADOS.pendiente;
+      return h('div', { class: 'fila-item' },
+        h('span', { class: 'tipo-icono' }, (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase() || icono('archivo')),
+        h('button', { class: 'principal fantasma', style: { textAlign: 'left', display: 'block', padding: 0, minHeight: 0 }, onclick: () => abrir(m) }, h('b', null, m.titulo),
+          soyDocente && m.estado_ia === 'error' && m.error_ia ? h('small', { style: { display: 'block', color: 'var(--rojo)', whiteSpace: 'normal' } }, 'Motivo: ' + m.error_ia) : null),
+        soyDocente ? h('span', { class: 'badge ' + color }, texto) : null,
+        soyDocente && ['error', 'pendiente'].includes(m.estado_ia) ? h('button', { class: 'chico icono-btn', title: 'Volver a leer con Crumb', 'aria-label': 'Volver a leer con Crumb', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try { await indexarMaterial(m); toast('Listo'); } catch (err) { toast(err.message, true); }
+          materialDeTarea(cont, tarea, soyDocente);
+        } }, icono('refrescar')) : null);
+    }))));
 }

@@ -6,7 +6,7 @@ import {
 } from '../ui.js';
 import { crearPanelCrumb } from '../crumb-chat.js';
 import { fijarContexto } from '../integridad.js';
-import { BUCKET, indexarMaterial, sePuedeIndexar } from '../indexar.js';
+import { BUCKET, indexarMaterial, sePuedeIndexar, subirMaterial } from '../indexar.js';
 import { COLORES_CLASE } from './inicio.js';
 import { muro } from './muro.js';
 
@@ -101,6 +101,50 @@ export async function editarTarea(clase, tarea = null) {
     const d = new Date(iso);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
+  // Material e indicaciones para Crumb IA que ya tiene la tarea
+  let instrPrevias = '';
+  let materialesPrevios = [];
+  if (tarea) {
+    [instrPrevias, materialesPrevios] = await Promise.all([
+      sb.from('crumb_tareas_ia').select('instrucciones').eq('tarea_id', tarea.id).maybeSingle().then((r) => ok(r)?.instrucciones || ''),
+      sb.from('crumb_materiales').select('id, titulo, storage_path, estado_ia').eq('tarea_id', tarea.id).order('creado_at').then(ok),
+    ]);
+  }
+  const nuevos = [];
+  const aBorrar = new Set();
+  const listaArchivos = h('div', { class: 'adjuntos' });
+  const ext = (n) => (n.split('.').pop() || '').slice(0, 4).toUpperCase();
+  const chip = (texto, extension, quitar) => h('span', { class: 'adjunto' }, h('b', null, extension), h('span', null, texto),
+    h('button', { type: 'button', class: 'icono-btn chico', title: 'Quitar', 'aria-label': `Quitar ${texto}`, onclick: quitar }, icono('x')));
+  function dibujarArchivos() {
+    const previos = materialesPrevios.filter((m) => !aBorrar.has(m.id));
+    vaciar(listaArchivos, [
+      ...previos.map((m) => chip(m.titulo, ext(m.storage_path || ''), () => { aBorrar.add(m.id); dibujarArchivos(); })),
+      ...nuevos.map((f, i) => chip(f.name, ext(f.name), () => { nuevos.splice(i, 1); dibujarArchivos(); })),
+    ]);
+    if (!previos.length && !nuevos.length) listaArchivos.append(h('small', { class: 'muted' }, 'Todavía no agregaste archivos.'));
+  }
+  const elegir = h('input', { type: 'file', multiple: true, class: 'oculto' });
+  elegir.addEventListener('change', () => {
+    for (const f of elegir.files) {
+      if (f.size > 25 * 1024 * 1024) toast(`"${f.name}" pesa más de 25 MB`, true);
+      else nuevos.push(f);
+    }
+    elegir.value = '';
+    dibujarArchivos();
+  });
+  dibujarArchivos();
+  const conMaterial = !!(instrPrevias || materialesPrevios.length);
+  const caja = h('div', { class: 'tarea-ia' + (conMaterial ? '' : ' oculto') },
+    h('p', { class: 'muted', style: { margin: '0 0 8px' } }, 'Subí apuntes, guías o instrucciones en cualquier formato (PDF, Word, PowerPoint, Excel, texto, imágenes…). Los alumnos los ven en la tarea y Crumb IA los usa para explicarles el tema, sin hacerles la tarea.'),
+    listaArchivos,
+    h('button', { type: 'button', style: { margin: '8px 0 12px' }, onclick: () => elegir.click() }, icono('subir'), 'Agregar archivos'),
+    campo('Indicaciones para Crumb IA (solo las lee Crumb, los alumnos no las ven)', { name: 'instrucciones', tag: 'textarea', rows: 4, maxlength: 6000, value: instrPrevias,
+      placeholder: 'Ej.: Explicales el tema con ejemplos de la vida diaria. Que usen el capítulo 3 de la guía. No les des fechas: que las busquen en el apunte.' }),
+    elegir);
+  const tilde = casilla('Agregar material o indicaciones para Crumb IA en esta tarea', { name: 'con_material', checked: conMaterial,
+    onchange: (e) => caja.classList.toggle('oculto', !e.target.checked) });
+
   return formularioModal(tarea ? 'Editar tarea' : 'Nueva tarea', (f) => {
     f.append(
       campo('Título', { name: 'titulo', required: true, maxlength: 160, value: tarea?.titulo || '' }),
@@ -110,7 +154,8 @@ export async function editarTarea(clase, tarea = null) {
         campo('Modalidad', { name: 'modo', tag: 'select', value: tarea?.modo || 'individual', opciones: [['individual', 'Individual'], ['grupal', 'En grupo']] }),
         campo('Máximo por grupo', { name: 'max_integrantes', type: 'number', min: 1, max: 10, value: tarea?.max_integrantes || 4 }),
         campo('Fecha de entrega (opcional)', { name: 'vence_at', type: 'datetime-local', value: aFecha(tarea?.vence_at) })),
-      casilla('Permitir entregar con un enlace de Canva', { name: 'permite_canva', checked: tarea ? tarea.permite_canva : true }));
+      casilla('Permitir entregar con un enlace de Canva', { name: 'permite_canva', checked: tarea ? tarea.permite_canva : true }),
+      tilde, caja);
   }, async (d) => {
     const datos = {
       titulo: d.titulo.trim(), consigna: d.consigna.trim(), modo: d.modo,
@@ -118,11 +163,33 @@ export async function editarTarea(clase, tarea = null) {
       permite_canva: d.permite_canva === 'on',
       vence_at: d.vence_at ? new Date(d.vence_at).toISOString() : null,
     };
+    let tareaId = tarea?.id;
     if (tarea) ok(await sb.from('crumb_tareas').update(datos).eq('id', tarea.id));
-    else ok(await sb.from('crumb_tareas').insert({ ...datos, tipo: d.tipo, clase_id: clase.id, creado_por: estado.perfil.id }));
+    else tareaId = ok(await sb.from('crumb_tareas').insert({ ...datos, tipo: d.tipo, clase_id: clase.id, creado_por: estado.perfil.id }).select('id').single()).id;
+
+    // Material e indicaciones para Crumb IA
+    const usar = d.con_material === 'on';
+    const instrucciones = usar ? (d.instrucciones || '').trim() : '';
+    if (instrucciones || instrPrevias) {
+      ok(await sb.from('crumb_tareas_ia').upsert({ tarea_id: tareaId, instrucciones, actualizado_at: new Date().toISOString() }));
+    }
+    const borrar = usar ? materialesPrevios.filter((m) => aBorrar.has(m.id)) : materialesPrevios;
+    for (const m of borrar) {
+      if (m.storage_path) await sb.storage.from(BUCKET).remove([m.storage_path]);
+      ok(await sb.from('crumb_materiales').delete().eq('id', m.id));
+    }
+    const lecturas = [];
+    if (usar) {
+      for (const f of nuevos) {
+        toast(`Subiendo "${f.name}"…`);
+        const { material: m, lectura } = await subirMaterial({ claseId: clase.id, tareaId, archivo: f, perfilId: estado.perfil.id });
+        lecturas.push(lectura.then((r) => (r?.estado === 'listo' ? toast(`Crumb ya leyó "${m.titulo}"`) : null))
+          .catch((e) => toast(`Crumb no pudo leer "${m.titulo}": ${e.message}`, true)));
+      }
+    }
     toast(tarea ? 'Tarea actualizada' : 'Tarea publicada');
     return true;
-  }, { textoBoton: tarea ? 'Guardar' : 'Publicar tarea', ancho: 600 });
+  }, { textoBoton: tarea ? 'Guardar' : 'Publicar tarea', ancho: 640 });
 }
 
 // ---------------------------------------------------------------- Documentos libres
@@ -180,7 +247,7 @@ async function documentos(cont, { clase, soyDocente }) {
 // ---------------------------------------------------------------- Material
 async function material(cont, { clase, soyDocente }) {
   vaciar(cont, cargando());
-  const lista = ok(await sb.from('crumb_materiales').select('*').eq('clase_id', clase.id).order('creado_at', { ascending: false }));
+  const lista = ok(await sb.from('crumb_materiales').select('*').eq('clase_id', clase.id).is('tarea_id', null).order('creado_at', { ascending: false }));
   const archivoInput = h('input', { type: 'file', multiple: true, class: 'oculto', accept: '.pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.pptx,.xlsx,.doc' });
   archivoInput.addEventListener('change', () => subir([...archivoInput.files]));
 
