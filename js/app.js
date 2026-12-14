@@ -2,6 +2,7 @@
 import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
 import { h, vaciar, icono, avisarError, nombreDe, botonTema, logoCrumb, claseLogo, FIESTA } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
+import { debeCerrarSesion, marcarSesion, olvidarMarca } from './sesion-pestana.js';
 import { iniciarNotificaciones, detenerNotificaciones, crearCampana } from './notificaciones.js';
 
 const app = document.getElementById('app');
@@ -65,6 +66,7 @@ function barraSuperior() {
 
 async function salir() {
   // Cierra la sesión en este equipo aunque no haya internet
+  olvidarMarca();
   try { await sb.auth.signOut({ scope: 'local' }); } catch { /* sin conexión: igual se limpia abajo */ }
   try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* nada */ }
   estado.usuario = null;
@@ -100,7 +102,7 @@ async function reintentarConexion() {
     estado.usuario = data.session?.user || null;
     await cargarPerfil();
     sinConexion = false;
-    activarIntegridad(esAlumno());
+    activarIntegridad(esAlumno()); if (estado.perfil) marcarSesion(esAlumno());
     if (estado.perfil?.activo) iniciarNotificaciones();
   } catch (e) {
     sinConexion = esErrorDeRed(e);
@@ -195,11 +197,17 @@ async function iniciar() {
     return;
   }
   if (!navigator.onLine) sinConexion = true;
+  // Alumno en PC que había cerrado la pestaña: arranca sin sesión
+  if (await debeCerrarSesion()) {
+    try { await sb.auth.signOut({ scope: 'local' }); } catch { /* sin conexión */ }
+    try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* nada */ }
+    olvidarMarca();
+  }
   const { data } = await sb.auth.getSession();
   estado.usuario = data.session?.user || null;
   if (estado.usuario) { const t = document.querySelector('.splash-txt'); if (t) t.textContent = 'Cargando tus datos…'; }
   try { await cargarPerfil(); } catch (e) { if (esErrorDeRed(e)) sinConexion = true; else avisarError(e); }
-  activarIntegridad(esAlumno());
+  activarIntegridad(esAlumno()); if (estado.perfil) marcarSesion(esAlumno());
   if (estado.perfil?.activo) iniciarNotificaciones();
   if (/access_token|error_description/.test(location.hash) && !recuperando) {
     history.replaceState(null, '', location.pathname + '#/');
@@ -213,7 +221,7 @@ async function iniciar() {
     if (antes === estado.usuario?.id && evento !== 'USER_UPDATED') return;
     setTimeout(async () => {   // fuera del callback, como recomienda Supabase
       try { await cargarPerfil(); } catch (e) { avisarError(e); }
-      activarIntegridad(esAlumno());
+      activarIntegridad(esAlumno()); if (estado.perfil) marcarSesion(esAlumno());
       if (estado.perfil?.activo) iniciarNotificaciones(); else detenerNotificaciones();
       mostrarRuta();
     }, 0);

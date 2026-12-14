@@ -58,6 +58,8 @@ function avisoIOS() {
 
 export function iniciarAvisoInstalar() {
   if (yaInstalada()) return;
+  // Solo celulares y tablets: en PC no se ofrece instalar
+  if (!matchMedia('(pointer: coarse)').matches) return;
   // El pedido de instalación lo atrapa tema.js apenas abre la página (si no, se pierde)
   const tomar = () => { if (window.__crumbInstalar) { pedido = window.__crumbInstalar; avisoAndroid(); } };
   window.addEventListener('crumb-instalable', tomar);
