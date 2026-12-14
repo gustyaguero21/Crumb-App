@@ -163,4 +163,56 @@ async function iniciar() {
   mostrarRuta();
 }
 
+// ---------------------------------------------------------------- Actualización silenciosa
+// Cada X segundos, si nadie está usando la pantalla, se vuelve a armar la página "por detrás"
+// y se reemplaza de golpe solo si cambió algo: no parpadea ni se mueve la posición.
+let ultimaActividad = Date.now();
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'input', 'scroll']) {
+  window.addEventListener(ev, () => { ultimaActividad = Date.now(); }, { passive: true, capture: true });
+}
+let refrescando = false;
+async function refrescarSilencioso() {
+  const seg = Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 0;
+  if (!seg || refrescando || document.hidden || !estado.perfil?.activo) return;
+  if (Date.now() - ultimaActividad < seg * 1000) return;
+  const ruta = rutaActual();
+  // No se toca: el editor de trabajos, el muro y el chat (ya son en tiempo real) ni nada abierto o con foco
+  if (/^\/trabajo\//.test(ruta) || /^\/clase\/[\w-]+(\/(muro|crumb))?$/.test(ruta)) return;
+  if (document.querySelector('.modal, .menu-lista, .presentando, .paleta:not(.oculto)')) return;
+  const foco = document.activeElement;
+  if (foco && foco !== document.body && foco.matches('input, textarea, select, [contenteditable="true"]')) return;
+  const encontrada = RUTAS.find(([re]) => re.test(ruta));
+  const viejo = app.querySelector(':scope > main.pagina');
+  if (!encontrada || !viejo) return;
+
+  refrescando = true;
+  const inicio = ultimaActividad;
+  const oculto = h('div', { 'aria-hidden': 'true', style: { position: 'fixed', left: '-10000px', top: '0', width: app.clientWidth + 'px', visibility: 'hidden', pointerEvents: 'none' } });
+  const nuevo = h('main', { class: 'pagina' });
+  oculto.append(nuevo);
+  document.body.append(oculto);
+  let limpiezaNueva = null;
+  const descartar = () => { try { limpiezaNueva?.(); } catch { /* nada */ } oculto.remove(); };
+  try {
+    const modulo = await encontrada[1]();
+    limpiezaNueva = (await modulo.render(nuevo, ruta.match(encontrada[0]).slice(1))) || null;
+    // Espera a que termine de cargar (sin ruedita) hasta 4 segundos
+    for (let i = 0; i < 40 && nuevo.querySelector('.spinner'); i++) await new Promise((r) => setTimeout(r, 100));
+    const cambio = nuevo.innerHTML !== viejo.innerHTML;
+    if (nuevo.querySelector('.spinner') || ultimaActividad !== inicio || rutaActual() !== ruta || !viejo.isConnected || !cambio) { descartar(); return; }
+    const y = window.scrollY;
+    const anterior = limpieza;
+    viejo.replaceWith(nuevo);
+    oculto.remove();
+    limpieza = limpiezaNueva;
+    try { anterior?.(); } catch (e) { console.warn(e); }
+    window.scrollTo(0, y);
+  } catch {
+    descartar();
+  } finally {
+    refrescando = false;
+  }
+}
+setInterval(refrescarSilencioso, 1000 * Math.max(3, Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 5));
+
 iniciar().catch(avisarError);

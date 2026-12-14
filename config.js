@@ -15,4 +15,8 @@ window.CRUMB_CONFIG = {
   PLANILLAS_URL: "https://gustyaguero21.github.io/planillas-san-nicolas/",
 
   COLEGIO: "Colegio San Nicolás",
+
+  // Cada cuántos segundos se actualiza sola la pantalla cuando nadie la está usando
+  // (sin parpadeo). 0 = apagado. Ojo: cuanto más bajo, más consultas a Supabase.
+  REFRESCO_SEGUNDOS: 5,
 };
