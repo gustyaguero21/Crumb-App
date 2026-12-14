@@ -72,6 +72,15 @@ async function salir() {
   mostrarRuta();
 }
 
+let roBarra = null;
+function medirBarra(barra) {
+  roBarra?.disconnect();
+  const fijar = () => document.documentElement.style.setProperty('--alto-top', barra.offsetHeight + 'px');
+  fijar();
+  roBarra = new ResizeObserver(fijar);
+  roBarra.observe(barra);
+}
+
 let sinConexion = false;
 const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|networkerror|network request failed|load failed|fetch/i.test(String(e?.message || e));
 function pantallaSinConexion() {
@@ -135,7 +144,10 @@ async function mostrarRuta() {
   if (!encontrada) { location.hash = '#/'; return; }
   const params = ruta.match(encontrada[0]).slice(1);
   const main = h('main', { class: 'pagina' });
-  vaciar(app, barraSuperior(), main);
+  const barra = barraSuperior();
+  vaciar(app, barra, main);
+  // Alto real de la barra de arriba: lo usan las barras de herramientas que quedan pegadas debajo
+  medirBarra(barra);
   try {
     const modulo = await encontrada[1]();
     limpieza = (await modulo.render(main, params)) || null;
