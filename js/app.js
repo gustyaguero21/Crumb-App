@@ -56,6 +56,8 @@ function barraSuperior() {
       ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL, title: 'Planillas', ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), h('span', { class: 'txt' }, 'Planillas'))
       : null,
     h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
+    h('span', { class: 'usuario-ini', title: `${nombreDe(p)} · ${rolTexto}`, 'aria-label': `${nombreDe(p)}, ${rolTexto}` },
+      nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
     crearCampana(),
     botonTema(),
     h('button', { class: 'btn-top salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'), h('span', { class: 'txt' }, 'Salir')));

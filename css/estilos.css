@@ -848,3 +848,19 @@ html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }
 .caja-ingreso .logo-tile.festivo img { width: 100%; height: 100%; object-fit: cover; }
 html.osc .caja-ingreso .logo-tile { background: #0b1220; box-shadow: 0 8px 24px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .08); }
 @media (max-width: 480px) { .caja-ingreso .logo-tile { width: 100px; height: 100px; border-radius: 24px; } .caja-ingreso .logo-tile img { height: 82px; } }
+
+/* Usuario: nombre completo solo en pantallas grandes; en celulares (también apaisados) y tablets, las iniciales */
+.top .usuario-ini { display: none; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--azul); font-weight: 800; font-size: .8rem; align-items: center; justify-content: center; flex: none; letter-spacing: .3px; }
+@media (max-width: 1100px), (pointer: coarse) {
+  .top .usuario { display: none; }
+  .top .usuario-ini { display: inline-flex; }
+}
+html.osc .top .usuario-ini { background: #dbe6ff; color: #0b1f4d; }
+/* Celular apaisado: botones de arriba redondos y compactos, igual que en vertical */
+@media (max-height: 500px) and (pointer: coarse) {
+  .top { padding-top: calc(env(safe-area-inset-top, 0px) + 4px) !important; padding-bottom: 4px; }
+  .top .marca small { display: none; }
+  .top .btn-top .txt { display: none; }
+  .top .btn-top, .top button.tema, .top button.campana { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .top .btn-top svg, .top button.campana svg { width: 17px; height: 17px; }
+}
