@@ -73,7 +73,7 @@ function menuLateral() {
   if (clasesMenu) pintar(); else cargarClasesMenu().then(pintar);
   const enlace = (href, ic, texto, activo, extra) => h('a', { href: '#' + href, class: 'lat-link' + (activo ? ' act' : '') }, icono(ic), texto, extra || null);
   const planillas = config.PLANILLAS_URL && !esAlumno()
-    ? h('a', { class: 'lat-link', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Planillas')
+    ? h('a', { class: 'lat-link', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Planillas')
     : null;
   return h('aside', { class: 'lateral', 'aria-label': 'Menú' },
     h('div', { class: 'lat-cabeza' },
