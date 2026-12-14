@@ -864,3 +864,53 @@ html.osc .top .usuario-ini { background: #dbe6ff; color: #0b1f4d; }
   .top .btn-top, .top button.tema, .top button.campana { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .top .btn-top svg, .top button.campana svg { width: 17px; height: 17px; }
 }
+
+/* ================================================================
+   Rediseño 2026: letra Plus Jakarta Sans, fondo crema, más aire
+   (solo cambia el aspecto; el modo oscuro mantiene su paleta)
+   ================================================================ */
+@font-face { font-family: "Jakarta"; src: url("../assets/fuentes/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+:root {
+  --azul: #1D4ED8; --azul2: #1D4ED8; --tinta: #141B2D; --celeste: #EEF2FF;
+  --texto: #141B2D; --suave: #5B6478; --borde: #E7E5DE; --borde2: #DCD9D0; --fondo: #F6F5F1;
+  --radio: 18px; --sombra: none;
+}
+body { font-family: "Jakarta", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+h1 { font-weight: 800; letter-spacing: -.5px; }
+h1, h2 { color: var(--tinta); }
+h2 { font-weight: 800; }
+button, .btn { border-radius: 12px; font-weight: 600; }
+.pri { background: var(--azul); border-color: var(--azul); font-weight: 700; }
+input, select, textarea { border-radius: 12px; }
+.card { border-radius: var(--radio); box-shadow: none; }
+.card.franja { border-top: 1px solid var(--borde); }
+.clase-card { border-radius: 18px; box-shadow: none; }
+.clase-card .cubrir { border-radius: 18px; }
+.clase-card:hover { box-shadow: 0 10px 24px rgba(20, 27, 45, .10); }
+.badge { border-radius: 99px; font-weight: 700; }
+
+/* Barra superior blanca y limpia (modo claro) */
+html:not(.osc) .top { background: #fff; color: var(--tinta); border-bottom: 1px solid var(--borde); }
+html:not(.osc) .top .marca { color: var(--tinta); }
+html:not(.osc) .top .marca img { filter: none; }
+html:not(.osc) .top nav a { color: var(--suave); border-radius: 12px; }
+html:not(.osc) .top nav a:hover { color: var(--tinta); background: var(--fondo); }
+html:not(.osc) .top nav a.act { background: var(--celeste); color: var(--azul); }
+html:not(.osc) .top .btn-top:not(.salir), html:not(.osc) .top a.btn,
+html:not(.osc) .top button.tema, html:not(.osc) .top button.campana { background: #fff; color: var(--tinta); border-color: var(--borde); }
+html:not(.osc) .top button.tema:hover, html:not(.osc) .top button.campana:hover { background: var(--fondo); }
+html:not(.osc) .top button.campana .contador { border-color: #fff; background: #F59E0B; color: var(--tinta); }
+html:not(.osc) .top .usuario-ini { background: var(--tinta); color: #fff; }
+.top .btn-top.salir { border-radius: 12px; }
+@media (max-width: 720px) { .top .btn-top.salir { border-radius: 50%; } }
+.tabs a.act, .tabs-ingreso button.act { border-bottom-color: var(--azul); }
+.tabs a { border-radius: 10px 10px 0 0; }
+html:not(.osc) .fondo-ingreso { background: var(--azul); }
+html.osc .fondo-ingreso { background: #0b1830; }
+.caja-ingreso { border-top: 0; border-radius: 28px; padding: 30px; box-shadow: 0 24px 60px rgba(10, 20, 60, .28); }
+.caja-ingreso .logos img { border-radius: 26px; }
+.caja-ingreso h1 { font-size: 1.6rem; }
+.caja-ingreso p.sub { color: var(--suave); font-weight: 500; }
+html:not(.osc) .caja-ingreso input { background: var(--fondo); min-height: 50px; }
+.caja-ingreso form > button[type=submit] { min-height: 52px; background: var(--tinta); border-color: var(--tinta); }
+html.osc .caja-ingreso form > button[type=submit] { background: var(--azul); border-color: var(--azul); }
