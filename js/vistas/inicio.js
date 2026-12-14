@@ -32,7 +32,8 @@ export async function render(main) {
         miembros:crumb_miembros(rol), tareas:crumb_tareas(id, titulo, vence_at), trabajos:crumb_trabajos(tarea_id, estado))`)
       .eq('usuario_id', estado.perfil.id));
     let clases = filas.filter((f) => f.clase).map((f) => ({ ...f.clase, miRol: f.rol }));
-    if (esDirectivo() && !esSuperadmin()) {
+    clasesPropias = clases.filter((c) => c.miRol === 'docente').length;
+    if (esDirectivo() || esSuperadmin()) {
       // Directivo: ve todas las clases del colegio (las que no son suyas, solo para mirar)
       const mias = new Set(clases.map((c) => c.id));
       const todasLasClases = ok(await sb.from('crumb_clases').select(`id, nombre, curso, color, archivada,
@@ -51,11 +52,11 @@ export async function render(main) {
     }
     vaciar(lista,
       resumen(activas),
-      h('div', { class: 'inicio-cols' },
+      h('div', { class: 'inicio-cols' + (soloMira() ? ' una' : '') },
         h('section', { class: 'inicio-clases' },
-          h('h2', { class: 'titulo-seccion' }, esAlumno() ? 'Mis materias' : 'Mis clases'),
+          h('h2', { class: 'titulo-seccion' }, esAlumno() ? 'Mis materias' : esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'),
           h('div', { class: 'grilla-nueva' }, activas.map(tarjeta))),
-        paraHoy(activas)),
+        soloMira() ? null : paraHoy(activas)),
       archivadas.length ? h('div', { style: { marginTop: '20px' } },
         h('button', { class: 'link', onclick: () => { verArchivadas.valor = !verArchivadas.valor; cargar(); } },
           verArchivadas.valor ? 'Ocultar clases archivadas' : `Ver clases archivadas (${archivadas.length})`),
@@ -77,16 +78,16 @@ export async function render(main) {
       return h('div', { class: 'resumen' },
         dato('Tareas pendientes', pend, pend ? 'Revisá las fechas de entrega' : '¡Estás al día!', false, pend > 0),
         dato('Tareas entregadas', hechas),
-        dato('Mis clases', clases.length),
+        dato(esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases', clases.length),
         dato('Crumb IA', 'Pistas', 'Te ayuda sin darte la respuesta', true));
     }
-    const docente = clases.filter((c) => c.miRol === 'docente');
+    const docente = esSuperadmin() || esDirectivo() ? clases : clases.filter((c) => c.miRol === 'docente');
     const revisar = docente.reduce((n, c) => n + (c.trabajos || []).filter((t) => t.estado === 'entregado').length, 0);
     const alumnos = docente.reduce((n, c) => n + (c.miembros || []).filter((m) => m.rol === 'alumno').length, 0);
     const semana = new Date(ahora.getTime() + 7 * 864e5);
     const vencen = activas.filter((t) => t.vence_at && new Date(t.vence_at) <= semana).length;
     return h('div', { class: 'resumen' },
-      dato('Entregas para revisar', revisar, revisar ? 'Te están esperando' : 'Todo revisado', false, revisar > 0),
+      soloMira() ? dato('Clases', clases.length, 'en todo el colegio') : dato('Entregas para revisar', revisar, revisar ? 'Te están esperando' : 'Todo revisado', false, revisar > 0),
       dato('Tareas activas', activas.length, vencen ? `${vencen} vence${vencen === 1 ? '' : 'n'} esta semana` : `en ${clases.length} clase${clases.length === 1 ? '' : 's'}`, false, vencen > 0),
       dato('Alumnos', alumnos, `en ${docente.length} clase${docente.length === 1 ? '' : 's'}`),
       preguntasIA(docente));
@@ -100,7 +101,7 @@ export async function render(main) {
     if (!ids.length) { valor.textContent = '0'; return caja; }
     const desde = new Date(Date.now() - 30 * 864e5).toISOString();
     sb.from('crumb_chat').select('id', { count: 'exact', head: true }).eq('autor', 'alumno').in('clase_id', ids).gte('creado_at', desde)
-      .then(({ count, error }) => { valor.textContent = error ? '—' : String(count || 0); if (!error) nota.textContent = 'de tus alumnos, últimos 30 días'; });
+      .then(({ count, error }) => { valor.textContent = error ? '—' : String(count || 0); if (!error) nota.textContent = (soloMira() ? 'de los alumnos' : 'de tus alumnos') + ', últimos 30 días'; });
     return caja;
   }
 
@@ -235,3 +236,9 @@ function claro(hex) {
   const n = parseInt(m[1], 16), mix = (v) => Math.round(v + (255 - v) * 0.86);
   return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
 }
+
+// Admin o directivo sin clases propias: solo mira, no corrige
+function soloMira() {
+  return esSuperadmin() || (esDirectivo() && !(clasesPropias > 0));
+}
+let clasesPropias = 0;

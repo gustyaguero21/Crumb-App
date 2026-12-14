@@ -1072,3 +1072,4 @@ img.logo-festivo { border-radius: 24%; object-fit: cover; clip-path: inset(0 rou
 .lat-marca img.logo-festivo { width: 40px; height: 40px; }
 .heroe-ingreso .logo-tile.festivo { background: #0b1530; }
 .heroe-ingreso .logo-tile.festivo img { clip-path: inset(0 round 24%); }
+.inicio-cols.una { grid-template-columns: 1fr; }

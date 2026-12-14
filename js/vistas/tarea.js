@@ -12,8 +12,8 @@ export async function render(main, [tareaId]) {
   if (!tarea) throw new Error('No encontramos esta tarea.');
   const clase = tarea.clase;
   const miembro = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', clase.id).eq('usuario_id', estado.perfil.id).maybeSingle());
-  const soyDocente = miembro?.rol === 'docente' || esSuperadmin();
-  const soloLectura = !miembro && !soyDocente && esDirectivo();
+  const soyDocente = miembro?.rol === 'docente';
+  const soloLectura = !soyDocente && (esDirectivo() || esSuperadmin());   // directivo o admin: solo mirar
   fijarContexto(clase.id, null);
 
   const vencida = tarea.vence_at && new Date(tarea.vence_at) < new Date();

@@ -1,5 +1,5 @@
 // Arranque de Crumb: sesión, barra superior y rutas.
-import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
+import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno, esDirectivo } from './sb.js';
 import { h, vaciar, icono, avisarError, nombreDe, botonTema, logoCrumb, claseLogo, FIESTA } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 import { debeCerrarSesion, marcarSesion, olvidarMarca } from './sesion-pestana.js';
@@ -47,11 +47,14 @@ let clasesMenuDe = null;
 let porCorregir = 0;
 async function cargarClasesMenu() {
   try {
-    if (!esAlumno()) {
+    if (!esAlumno() && !esSuperadmin() && !esDirectivo()) {
       const { count } = await sb.from('crumb_trabajos').select('id', { count: 'exact', head: true }).eq('estado', 'entregado');
       porCorregir = count || 0;
     }
-    const filas = ok(await sb.from('crumb_miembros').select('clase:crumb_clases(id, nombre, curso, color, archivada)').eq('usuario_id', estado.perfil.id));
+    const todas = esSuperadmin() || esDirectivo();
+    const filas = todas
+      ? ok(await sb.from('crumb_clases').select('id, nombre, curso, color, archivada')).map((c) => ({ clase: c }))
+      : ok(await sb.from('crumb_miembros').select('clase:crumb_clases(id, nombre, curso, color, archivada)').eq('usuario_id', estado.perfil.id));
     clasesMenu = filas.map((f) => f.clase).filter((c) => c && !c.archivada).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   } catch { clasesMenu = []; }
 }
@@ -78,10 +81,10 @@ function menuLateral() {
       crearCampana()),
     h('nav', { class: 'lat-nav' },
       enlace('/', 'casa', 'Inicio', ruta === '/' || ruta === ''),
-      !esAlumno() ? enlace('/corregir', 'check', 'Para corregir', ruta === '/corregir', insignia) : null,
+      !esAlumno() && !esSuperadmin() && !esDirectivo() ? enlace('/corregir', 'check', 'Para corregir', ruta === '/corregir', insignia) : null,
       planillas,
       esSuperadmin() ? enlace('/admin', 'ajustes', 'Administración', ruta.startsWith('/admin')) : null),
-    h('div', { class: 'lat-titulo' }, esAlumno() ? 'Mis materias' : 'Mis clases'),
+    h('div', { class: 'lat-titulo' }, esAlumno() ? 'Mis materias' : esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'),
     lista,
     h('div', { class: 'lat-yo' },
       h('span', { class: 'lat-ini' }, nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
@@ -100,7 +103,7 @@ function barraSuperior() {
       h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }),
       h('span', null, 'crumb', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
     h('nav', { 'aria-label': 'Principal' },
-      enlace('/', 'Mis clases', !ruta.startsWith('/admin')),
+      enlace('/', esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases', !ruta.startsWith('/admin')),
       esSuperadmin() ? enlace('/admin', 'Administración', ruta.startsWith('/admin')) : null),
     h('span', { class: 'sp' }),
     config.PLANILLAS_URL && !esAlumno()

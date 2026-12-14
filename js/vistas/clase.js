@@ -23,15 +23,15 @@ export async function render(main, [claseId, pestana = 'muro']) {
   const clase = ok(await sb.from('crumb_clases').select('*').eq('id', claseId).maybeSingle());
   if (!clase) throw new Error('No encontramos esta clase o no sos parte de ella.');
   const miembro = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', claseId).eq('usuario_id', estado.perfil.id).maybeSingle());
-  const soyDocente = miembro?.rol === 'docente' || esSuperadmin();
-  const soloLectura = !miembro && !soyDocente && esDirectivo();   // directivo mirando una clase ajena
+  const soyDocente = miembro?.rol === 'docente';
+  const soloLectura = !soyDocente && (esDirectivo() || esSuperadmin());   // directivo o admin: solo mirar
   const pestanas = soyDocente ? PESTANAS_DOCENTE : soloLectura ? PESTANAS_DIRECTIVO : PESTANAS_ALUMNO;
   if (!pestanas.some(([p]) => p === pestana)) pestana = 'muro';
   fijarContexto(claseId, null);
 
   const contenido = h('div');
   vaciar(main,
-    h('div', { class: 'migas' }, h('a', { href: '#/' }, 'Mis clases'), '›', h('span', null, clase.nombre)),
+    h('div', { class: 'migas' }, h('a', { href: '#/' }, soloLectura ? 'Clases' : 'Mis clases'), '›', h('span', null, clase.nombre)),
     h('div', { class: 'card', style: { borderTop: `5px solid ${clase.color}`, padding: '16px 18px' } },
       h('div', { class: 'encabezado', style: { marginBottom: 0 } },
         h('div', { class: 'titulos' },

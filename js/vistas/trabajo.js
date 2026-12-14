@@ -1,6 +1,6 @@
 // Un trabajo: editor colaborativo (documento o presentación), grupo, entrega,
 // Crumb IA para el alumno y devolución para el docente.
-import { sb, ok, rpc, estado, esSuperadmin } from '../sb.js';
+import { sb, ok, rpc, estado, esSuperadmin, esDirectivo } from '../sb.js';
 import {
   h, vaciar, icono, campo, confirmar, cargando, toast, avisarError, fecha, nombreDe, avatar, abrirModal,
 } from '../ui.js';
@@ -25,7 +25,7 @@ export async function render(main, [trabajoId]) {
   const soyMiembro = Boolean(yoMiembro);
   const soyEditor = yoMiembro?.permiso === 'editar';
   const rolClase = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', t.clase.id).eq('usuario_id', yo).maybeSingle())?.rol;
-  const soyDocente = rolClase === 'docente' || esSuperadmin();
+  const soyDocente = rolClase === 'docente';   // el admin solo mira
   const puedeEscribir = soyEditor && t.estado !== 'entregado';
   const esPresentacion = (t.tarea?.tipo || t.tipo) === 'presentacion';
   const titulo = libre ? t.titulo : t.tarea.titulo;
@@ -134,7 +134,7 @@ export async function render(main, [trabajoId]) {
   }
 
   vaciar(main,
-    h('div', { class: 'migas' }, h('a', { href: '#/' }, 'Mis clases'), '›', h('a', { href: `#/clase/${t.clase.id}` }, t.clase.nombre), '›',
+    h('div', { class: 'migas' }, h('a', { href: '#/' }, esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'), '›', h('a', { href: `#/clase/${t.clase.id}` }, t.clase.nombre), '›',
       h('a', { href: volver }, libre ? 'Documentos' : t.tarea.titulo)),
     barra,
     h('div', { class: 'trabajo-layout' + (lateral ? '' : ' sin-panel') },
