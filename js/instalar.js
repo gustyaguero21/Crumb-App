@@ -58,11 +58,10 @@ function avisoIOS() {
 
 export function iniciarAvisoInstalar() {
   if (yaInstalada()) return;
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    pedido = e;
-    setTimeout(avisoAndroid, 1500);
-  });
+  // El pedido de instalación lo atrapa tema.js apenas abre la página (si no, se pierde)
+  const tomar = () => { if (window.__crumbInstalar) { pedido = window.__crumbInstalar; avisoAndroid(); } };
+  window.addEventListener('crumb-instalable', tomar);
+  tomar();
   window.addEventListener('appinstalled', () => cerrar(true));
-  if (esIOS()) setTimeout(avisoIOS, 2500);
+  if (esIOS()) setTimeout(avisoIOS, 800);
 }

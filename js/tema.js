@@ -10,3 +10,11 @@
     if (m) m.setAttribute('content', '#0b1f4d');
   }
 })();
+
+// El navegador avisa UNA sola vez que la app se puede instalar, apenas carga la página.
+// Lo guardamos acá (este archivo carga primero) para que el aviso "Instalá Crumb" aparezca enseguida.
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window.__crumbInstalar = e;
+  window.dispatchEvent(new Event('crumb-instalable'));
+});
