@@ -359,7 +359,11 @@ async function alumnos(cont, { clase, soloLectura }) {
           h('td', { class: 'der' }, soloLectura ? null : h('button', { class: 'chico peligro', onclick: async () => {
             if (!await confirmar(`¿Sacar a ${nombreDe(p)} de la clase? Sus trabajos quedan guardados.`, { peligro: true, boton: 'Sacar' })) return;
             try { ok(await sb.from('crumb_miembros').delete().eq('clase_id', clase.id).eq('usuario_id', p.usuario_id)); recargar(); } catch (e) { avisarError(e); }
-          } }, 'Sacar')))))))
+          } }, 'Sacar'),
+          soloLectura ? null : h('button', { class: 'chico peligro', style: { marginLeft: '6px' }, title: 'Eliminar la cuenta del alumno', onclick: async () => {
+            if (!await confirmar(`¿Eliminar la cuenta de ${nombreDe(p)} (${p.email || ''})? Sale de todas sus clases y se borran sus chats con Crumb IA y los trabajos que eran solo suyos. Los trabajos en grupo quedan para sus compañeros. No se puede deshacer.`, { peligro: true, boton: 'Eliminar' })) return;
+            try { await rpc('crumb_borrar_alumno', { p_usuario: p.usuario_id }); toast('Alumno eliminado'); recargar(); } catch (e) { avisarError(e); }
+          } }, 'Eliminar')))))))
         : vacio('usuarios', 'Todavía no se unió nadie. Compartí el código.')));
 }
 

@@ -16,7 +16,7 @@ export async function render(main) {
         h('h1', null, `Hola, ${estado.perfil.nombre}`),
         h('p', null, esAlumno() ? 'Estas son tus clases.' : 'Tus clases y lo que tus alumnos tienen para hacer.')),
       h('div', { class: 'acciones' },
-        esDocente() ? h('button', { class: 'pri', onclick: nuevaClase }, icono('mas'), 'Nueva clase') : null,
+        esDocente() && !esSuperadmin() ? h('button', { class: 'pri', onclick: nuevaClase }, icono('mas'), 'Nueva clase') : null,
         esAlumno() ? h('button', { class: 'pri', onclick: unirse }, icono('mas'), 'Unirme a una clase') : null)),
     lista);
 
@@ -40,8 +40,8 @@ export async function render(main) {
     const archivadas = clases.filter((c) => c.archivada);
     if (!clases.length) {
       vaciar(lista, h('div', { class: 'card' }, vacio('clases',
-        esAlumno() ? 'Todavía no estás en ninguna clase. Pedile el código a tu profe.' : 'Todavía no tenés clases. Creá la primera.',
-        esAlumno() ? h('button', { class: 'pri', onclick: unirse }, 'Unirme con un código') : h('button', { class: 'pri', onclick: nuevaClase }, 'Crear clase'))));
+        esAlumno() ? 'Todavía no estás en ninguna clase. Pedile el código a tu profe.' : esSuperadmin() ? 'Todavía no hay clases creadas.' : 'Todavía no tenés clases. Creá la primera.',
+        esAlumno() ? h('button', { class: 'pri', onclick: unirse }, 'Unirme con un código') : esSuperadmin() ? null : h('button', { class: 'pri', onclick: nuevaClase }, 'Crear clase'))));
       return;
     }
     vaciar(lista,
