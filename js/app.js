@@ -62,9 +62,42 @@ function barraSuperior() {
 }
 
 async function salir() {
-  await sb.auth.signOut();
+  // Cierra la sesión en este equipo aunque no haya internet
+  try { await sb.auth.signOut({ scope: 'local' }); } catch { /* sin conexión: igual se limpia abajo */ }
+  try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* nada */ }
+  estado.usuario = null;
+  estado.perfil = null;
+  detenerNotificaciones();
   location.hash = '#/';
+  mostrarRuta();
 }
+
+let sinConexion = false;
+const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|networkerror|network request failed|load failed|fetch/i.test(String(e?.message || e));
+function pantallaSinConexion() {
+  return h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso', style: { textAlign: 'center' } },
+    h('div', { class: 'logos' }, h('img', { src: 'assets/logo-crumb-128.png', alt: 'Crumb' })),
+    h('div', { class: 'sin-conexion-icono', 'aria-hidden': 'true' }, icono('wifi_off')),
+    h('h1', null, 'Sin conexión'),
+    h('p', { class: 'muted', style: { margin: '10px 0 16px' } }, 'No pudimos conectarnos a internet. Revisá el wifi o los datos móviles y probá de nuevo.'),
+    h('button', { class: 'pri', style: { width: '100%' }, onclick: reintentarConexion }, icono('refrescar'), 'Reintentar')));
+}
+async function reintentarConexion() {
+  vaciar(app, h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso', style: { textAlign: 'center' } }, h('span', { class: 'spinner' }), h('p', { class: 'muted' }, 'Conectando…'))));
+  try {
+    const { data } = await sb.auth.getSession();
+    estado.usuario = data.session?.user || null;
+    await cargarPerfil();
+    sinConexion = false;
+    activarIntegridad(esAlumno());
+    if (estado.perfil?.activo) iniciarNotificaciones();
+  } catch (e) {
+    sinConexion = esErrorDeRed(e);
+    if (!sinConexion) avisarError(e);
+  }
+  mostrarRuta();
+}
+window.addEventListener('online', () => { if (sinConexion) reintentarConexion(); });
 
 async function mostrarRuta() {
   if (limpieza) { try { limpieza(); } catch (e) { console.warn(e); } limpieza = null; }
@@ -76,6 +109,7 @@ async function mostrarRuta() {
     mostrarNuevaContrasena(app, () => { recuperando = false; history.replaceState(null, '', location.pathname + '#/'); mostrarRuta(); });
     return;
   }
+  if (sinConexion) { vaciar(app, pantallaSinConexion()); return; }
   if (!estado.usuario) {
     const { mostrarIngreso } = await import('./vistas/ingreso.js');
     mostrarIngreso(app, { error: errorEnlace });
@@ -134,9 +168,10 @@ async function iniciar() {
     app.querySelector('button')?.remove();
     return;
   }
+  if (!navigator.onLine) sinConexion = true;
   const { data } = await sb.auth.getSession();
   estado.usuario = data.session?.user || null;
-  try { await cargarPerfil(); } catch (e) { avisarError(e); }
+  try { await cargarPerfil(); } catch (e) { if (esErrorDeRed(e)) sinConexion = true; else avisarError(e); }
   activarIntegridad(esAlumno());
   if (estado.perfil?.activo) iniciarNotificaciones();
   if (/access_token|error_description/.test(location.hash) && !recuperando) {

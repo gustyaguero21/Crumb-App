@@ -32,6 +32,7 @@ export function vaciar(el, ...hijos) {
 
 // ---------- Íconos (trazos SVG fijos, sin datos del usuario) ----------
 const RUTAS = {
+  wifi_off: '<path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.5-1.8M1.4 9a15 15 0 0 1 4.4-2.7M22.6 9A15 15 0 0 0 10.7 5.1M12 20h.01"/>',
   bajar: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   menos: '<path d="M5 12h14"/>',

@@ -816,3 +816,4 @@ html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }
   .caja-ingreso .logos img { height: 84px; }
   .caja-ingreso .logos img.escudo { height: 58px; }
 }
+.sin-conexion-icono { display: flex; justify-content: center; margin: 4px 0 6px; color: var(--suave); } .sin-conexion-icono svg { width: 44px; height: 44px; }
