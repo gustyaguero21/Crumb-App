@@ -32,6 +32,8 @@ export async function abrirDocumento({ trabajoId, puedeEscribir, alEstado = () =
   };
 
   // 1) Escuchar antes de cargar para no perder nada (Yjs ignora repetidos)
+  // Si quedó abierto un canal del mismo documento (por ejemplo, al volver rápido a la misma pantalla), se cierra antes
+  for (const viejo of sb.getChannels().filter((c) => c.topic === `realtime:doc-${trabajoId}`)) await sb.removeChannel(viejo);
   const canal = sb.channel(`doc-${trabajoId}`, { config: { presence: { key: estado.perfil.id } } });
   canal.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crumb_doc_cambios', filter: `trabajo_id=eq.${trabajoId}` }, async (p) => {
     if (p.new?.cambio) aplicar(p.new);

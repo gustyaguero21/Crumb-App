@@ -817,3 +817,12 @@ html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }
   .caja-ingreso .logos img.escudo { height: 58px; }
 }
 .sin-conexion-icono { display: flex; justify-content: center; margin: 4px 0 6px; color: var(--suave); } .sin-conexion-icono svg { width: 44px; height: 44px; }
+
+/* iPhone: la barra de estado (hora, batería) queda sobre el azul y no sobre el contenido borroso */
+@supports (padding: env(safe-area-inset-top)) {
+  body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: var(--azul); z-index: 1000; pointer-events: none; }
+}
+
+/* Logo de arriba como en Planillas: dentro de un círculo blanco */
+.top .marca img { width: 42px; height: 42px; background: #fff; border-radius: 50%; padding: 4px; object-fit: contain; filter: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+@media (max-width: 720px) { .top .marca img { width: 36px; height: 36px; padding: 3px; } }

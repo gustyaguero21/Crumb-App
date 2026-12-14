@@ -4,8 +4,10 @@
   "description": "Plataforma educativa del Colegio San Nicolás",
   "lang": "es",
   "start_url": "./",
-  "scope": "./",
+  "scope": "../",
+  "id": "./",
   "display": "standalone",
+  "launch_handler": { "client_mode": "focus-existing" },
   "background_color": "#003794",
   "theme_color": "#003794",
   "icons": [

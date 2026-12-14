@@ -53,7 +53,7 @@ function barraSuperior() {
       esSuperadmin() ? enlace('/admin', 'Administración', ruta.startsWith('/admin')) : null),
     h('span', { class: 'sp' }),
     config.PLANILLAS_URL && !esAlumno()
-      ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL, title: 'Planillas', ...(matchMedia('(display-mode: standalone)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), h('span', { class: 'txt' }, 'Planillas'))
+      ? h('a', { class: 'btn btn-top', href: config.PLANILLAS_URL, title: 'Planillas', ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), h('span', { class: 'txt' }, 'Planillas'))
       : null,
     h('div', { class: 'usuario' }, nombreDe(p), h('small', null, rolTexto)),
     crearCampana(),

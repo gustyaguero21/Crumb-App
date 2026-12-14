@@ -19,7 +19,7 @@ export async function iniciarNotificaciones() {
     lista = ok(await sb.from('crumb_notificaciones').select('*').eq('usuario_id', uid).order('id', { ascending: false }).limit(40));
   } catch (e) { console.warn('Sin notificaciones', e.message); lista = []; }
   actualizar();
-  canal = sb.channel(`notif-${uid}`)
+  canal = sb.channel(`notif-${uid}-${Math.random().toString(36).slice(2, 8)}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crumb_notificaciones', filter: `usuario_id=eq.${uid}` }, (p) => {
       const n = p.new;
       if (!n?.id || lista.some((x) => x.id === n.id)) return;
