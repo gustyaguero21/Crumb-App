@@ -1152,29 +1152,59 @@ create policy crumb_trabajos_subir on storage.objects for insert to authenticate
   with check (bucket_id = 'crumb-trabajos' and public.crumb_es_del_trabajo(public.crumb_clase_de_ruta(name)));
 
 
--- Material que pertenece a una tarea (si es null, es material general de la clase)
-alter table public.crumb_materiales add column if not exists tarea_id uuid references public.crumb_tareas (id) on delete cascade;
-create index if not exists crumb_materiales_tarea on public.crumb_materiales (tarea_id);
+-- (del SQL anterior; acá queda por si no lo corriste)
+alter table public.crumb_materiales add column if not exists tarea_id uuid references public.crumb_tareas (id) on delete set null;
 
--- La tarea tiene que ser de la misma clase que el material
-create or replace function public.crumb_material_tarea_ok() returns trigger
+-- Qué material de la clase usa cada tarea
+create table if not exists public.crumb_tarea_materiales (
+  tarea_id uuid not null references public.crumb_tareas (id) on delete cascade,
+  material_id uuid not null references public.crumb_materiales (id) on delete cascade,
+  primary key (tarea_id, material_id)
+);
+create index if not exists crumb_tarea_materiales_material on public.crumb_tarea_materiales (material_id);
+
+-- La tarea y el material tienen que ser de la misma clase
+create or replace function public.crumb_tarea_material_ok() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.tarea_id is not null and not exists (select 1 from crumb_tareas t where t.id = new.tarea_id and t.clase_id = new.clase_id) then
-    raise exception 'La tarea no es de esta clase';
+  if not exists (select 1 from crumb_tareas t join crumb_materiales m on m.clase_id = t.clase_id
+                 where t.id = new.tarea_id and m.id = new.material_id) then
+    raise exception 'El material no es de la clase de esta tarea';
   end if;
   return new;
 end $$;
-drop trigger if exists crumb_material_tarea_ok on public.crumb_materiales;
-create trigger crumb_material_tarea_ok before insert or update on public.crumb_materiales
-  for each row execute function public.crumb_material_tarea_ok();
+drop trigger if exists crumb_tarea_material_ok on public.crumb_tarea_materiales;
+create trigger crumb_tarea_material_ok before insert or update on public.crumb_tarea_materiales
+  for each row execute function public.crumb_tarea_material_ok();
 
--- Indicaciones del profe para Crumb IA (los alumnos NO las pueden leer)
+alter table public.crumb_tarea_materiales enable row level security;
+drop policy if exists leer on public.crumb_tarea_materiales;
+drop policy if exists crear on public.crumb_tarea_materiales;
+drop policy if exists borrar on public.crumb_tarea_materiales;
+create policy leer on public.crumb_tarea_materiales for select to authenticated
+  using (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_miembro(t.clase_id)));
+create policy crear on public.crumb_tarea_materiales for insert to authenticated
+  with check (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)));
+create policy borrar on public.crumb_tarea_materiales for delete to authenticated
+  using (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)));
+revoke all on public.crumb_tarea_materiales from anon, authenticated;
+grant select, insert, delete on public.crumb_tarea_materiales to authenticated;
+grant all on public.crumb_tarea_materiales to service_role;
+
+-- Si con la versión anterior se subió material "dentro" de una tarea, pasa a la pestaña Material y queda elegido en la tarea
+insert into public.crumb_tarea_materiales (tarea_id, material_id)
+  select tarea_id, id from public.crumb_materiales where tarea_id is not null
+  on conflict do nothing;
+update public.crumb_materiales set tarea_id = null where tarea_id is not null;
+drop trigger if exists crumb_material_tarea_ok on public.crumb_materiales;
+
+-- Indicaciones del profe para Crumb IA y si Crumb usa el material en esta tarea (los alumnos NO lo leen)
 create table if not exists public.crumb_tareas_ia (
   tarea_id uuid primary key references public.crumb_tareas (id) on delete cascade,
   instrucciones text not null default '' check (char_length(instrucciones) <= 6000),
   actualizado_at timestamptz not null default now()
 );
+alter table public.crumb_tareas_ia add column if not exists usar_ia boolean not null default true;
 alter table public.crumb_tareas_ia enable row level security;
 drop policy if exists docente on public.crumb_tareas_ia;
 create policy docente on public.crumb_tareas_ia for all to authenticated
@@ -1182,22 +1212,19 @@ create policy docente on public.crumb_tareas_ia for all to authenticated
   with check (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)));
 revoke all on public.crumb_tareas_ia from anon, authenticated;
 grant select, delete on public.crumb_tareas_ia to authenticated;
-grant insert (tarea_id, instrucciones, actualizado_at), update (instrucciones, actualizado_at) on public.crumb_tareas_ia to authenticated;
+grant insert (tarea_id, instrucciones, usar_ia, actualizado_at), update (instrucciones, usar_ia, actualizado_at) on public.crumb_tareas_ia to authenticated;
 grant all on public.crumb_tareas_ia to service_role;
 
--- El docente puede indicar la tarea al subir material
-grant insert (clase_id, tarea_id, titulo, tipo, storage_path, url, mime, tamano, usar_en_ia, estado_ia, subido_por)
-  on public.crumb_materiales to authenticated;
-
--- Búsqueda en el material: general de la clase, o solo el de una tarea
+-- Búsqueda en el material: de toda la clase, o solo el elegido para una tarea
 drop function if exists public.crumb_buscar_fragmentos(uuid, vector, int);
 create or replace function public.crumb_buscar_fragmentos(p_clase uuid, p_embedding vector(768), p_cantidad int default 6, p_tarea uuid default null)
 returns table (id bigint, material_id uuid, titulo text, contenido text, similitud float)
 language sql stable set search_path = public, extensions as $$
   select f.id, f.material_id, m.titulo, f.contenido, 1 - (f.embedding <=> p_embedding) as similitud
   from crumb_fragmentos f join crumb_materiales m on m.id = f.material_id
-  where f.clase_id = p_clase and m.usar_en_ia and f.embedding is not null
-    and (p_tarea is null or m.tarea_id = p_tarea)
+  where f.clase_id = p_clase and f.embedding is not null
+    and (case when p_tarea is null then m.usar_en_ia
+              else exists (select 1 from crumb_tarea_materiales tm where tm.tarea_id = p_tarea and tm.material_id = m.id) end)
   order by f.embedding <=> p_embedding
   limit least(p_cantidad, 12)
 $$;

@@ -127,7 +127,7 @@ TU REGLA DE ORO: ayudás a pensar, nunca hacés la tarea.
 ${tarea ? `\nTAREA EN LA QUE ESTÁ TRABAJANDO:\n<<<\n${tarea.titulo}\n${tarea.consigna || '(sin consigna escrita)'}\n>>>`
   : tareasClase ? `\nTAREAS PUBLICADAS EN LA CLASE (con su consigna):\n<<<\n${tareasClase}\n>>>` : '\nTodavía no hay tareas publicadas en la clase.'}
 ${indicacionesDocente ? `\nINDICACIONES DEL PROFE PARA ESTA TAREA (seguilas; son para vos, no se las leas textual al alumno):\n<<<\n${indicacionesDocente}\n>>>` : ''}
-${materialTarea ? `\nMATERIAL QUE EL PROFE SUBIÓ PARA ESTA TAREA (usalo primero para explicar):\n<<<\n${materialTarea}\n>>>` : ''}
+${materialTarea ? `\nMATERIAL QUE EL PROFE ELIGIÓ PARA ESTA TAREA (usalo primero para explicar):\n<<<\n${materialTarea}\n>>>` : ''}
 ${material ? `\nMATERIAL DE LA CLASE QUE PUEDE SERVIR:\n<<<\n${material}\n>>>` : '\nNo se encontró material de la clase sobre este tema.'}`;
 }
 
@@ -191,19 +191,25 @@ Deno.serve(async (req) => {
     let materialTarea = '';
     const fuentesTarea: { titulo: string }[] = [];
     if (tarea?.id) {
-      const { data: ia } = await admin.from('crumb_tareas_ia').select('instrucciones').eq('tarea_id', tarea.id).maybeSingle();
+      const { data: ia } = await admin.from('crumb_tareas_ia').select('instrucciones, usar_ia').eq('tarea_id', tarea.id).maybeSingle();
       indicacionesDocente = String(ia?.instrucciones || '').slice(0, 6000);
-      // Si el material de la tarea es corto, va entero; si es largo, se buscan las partes que tienen que ver
-      const { data: todos } = await admin.from('crumb_fragmentos')
-        .select('contenido, orden, material:crumb_materiales!inner(titulo, tarea_id, usar_en_ia)')
-        .eq('material.tarea_id', tarea.id).eq('material.usar_en_ia', true).order('orden').limit(13);
-      let elegidos = (todos ?? []) as unknown as { contenido: string; material: { titulo: string } }[];
-      if (elegidos.length > 12) {
-        try {
-          const v = await embedding([tarea.titulo, mensaje].join('\n').slice(-2000));
-          const { data: frags } = await admin.rpc('crumb_buscar_fragmentos', { p_clase: claseId, p_embedding: v, p_cantidad: 8, p_tarea: tarea.id });
-          elegidos = (frags ?? []).filter((f: { similitud: number }) => f.similitud > 0.25).map((f: { titulo: string; contenido: string }) => ({ contenido: f.contenido, material: { titulo: f.titulo } }));
-        } catch (e) { console.warn('Sin búsqueda en el material de la tarea:', (e as Error).message); }
+      // Material de la clase que el profe eligió para esta tarea
+      const { data: vinculos } = ia?.usar_ia === false ? { data: [] } : await admin.from('crumb_tarea_materiales').select('material_id').eq('tarea_id', tarea.id);
+      const ids = (vinculos ?? []).map((v: { material_id: string }) => v.material_id);
+      let elegidos: { contenido: string; material: { titulo: string } }[] = [];
+      if (ids.length) {
+        // Si es corto, va entero; si es largo, se buscan las partes que tienen que ver con la pregunta
+        const { data: todos } = await admin.from('crumb_fragmentos')
+          .select('contenido, orden, material:crumb_materiales!inner(titulo)')
+          .in('material_id', ids).order('material_id').order('orden').limit(13);
+        elegidos = (todos ?? []) as unknown as { contenido: string; material: { titulo: string } }[];
+        if (elegidos.length > 12) {
+          try {
+            const v = await embedding([tarea.titulo, mensaje].join('\n').slice(-2000));
+            const { data: frags } = await admin.rpc('crumb_buscar_fragmentos', { p_clase: claseId, p_embedding: v, p_cantidad: 8, p_tarea: tarea.id });
+            elegidos = (frags ?? []).filter((f: { similitud: number }) => f.similitud > 0.25).map((f: { titulo: string; contenido: string }) => ({ contenido: f.contenido, material: { titulo: f.titulo } }));
+          } catch (e) { console.warn('Sin búsqueda en el material de la tarea:', (e as Error).message); }
+        }
       }
       materialTarea = elegidos.map((f) => `[${f.material.titulo}]\n${f.contenido}`).join('\n---\n').slice(0, 24000);
       for (const f of elegidos) if (!fuentesTarea.some((x) => x.titulo === f.material.titulo)) fuentesTarea.push({ titulo: f.material.titulo });
