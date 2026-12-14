@@ -36,7 +36,7 @@ export async function render(main, [tareaId]) {
       vencida && !soyDocente ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null,
       zonaMaterial),
     zona);
-  materialDeTarea(zonaMaterial, tarea, soyDocente);
+  await materialDeTarea(zonaMaterial, tarea, soyDocente);
 
   if (soyDocente) await vistaDocente(zona, tarea);
   else await vistaAlumno(zona, tarea);

@@ -1,7 +1,7 @@
 // Service worker de Crumb: permite instalar la app y abrirla aunque la
 // conexión esté floja. Siempre intenta primero la versión nueva (red) y
 // usa la copia guardada solo si no hay internet.
-const CACHE = 'crumb-v18';
+const CACHE = 'crumb-v20';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'index.html', 'css/estilos.css', 'config.js'])).catch(() => {}));
@@ -19,8 +19,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return; // Supabase y otros: directo
-  // config.js siempre fresco: así un cambio de configuración se ve enseguida
-  const fresco = url.pathname.endsWith('/config.js') ? { cache: 'no-store' } : {};
+  // config.js siempre fresco. El resto se revisa con el servidor en cada carga (si no cambió, la respuesta es mínima):
+  // así una versión nueva subida a GitHub llega enseguida también a los celulares.
+  const fresco = url.pathname.endsWith('/config.js') ? { cache: 'no-store' } : { cache: 'no-cache' };
   e.respondWith(
     fetch(req, fresco)
       .then((res) => {

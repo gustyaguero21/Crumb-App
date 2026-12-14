@@ -199,6 +199,9 @@ async function refrescarSilencioso() {
     limpiezaNueva = (await modulo.render(nuevo, ruta.match(encontrada[0]).slice(1))) || null;
     // Espera a que termine de cargar (sin ruedita) hasta 4 segundos
     for (let i = 0; i < 40 && nuevo.querySelector('.spinner'); i++) await new Promise((r) => setTimeout(r, 100));
+    // …y a que deje de cambiar (partes que cargan después, como el material de una tarea)
+    let antes = '';
+    for (let i = 0; i < 20 && antes !== nuevo.innerHTML; i++) { antes = nuevo.innerHTML; await new Promise((r) => setTimeout(r, 250)); }
     const cambio = nuevo.innerHTML !== viejo.innerHTML;
     if (nuevo.querySelector('.spinner') || ultimaActividad !== inicio || rutaActual() !== ruta || !viejo.isConnected || !cambio) { descartar(); return; }
     const y = window.scrollY;
