@@ -108,7 +108,19 @@ async function reintentarConexion() {
 }
 window.addEventListener('online', () => { if (sinConexion) reintentarConexion(); });
 
+// Pantalla de carga: se muestra al menos 2 segundos al abrir (como Planillas), así no aparece y desaparece de golpe
+let splashPendiente = true;
+async function esperarSplash() {
+  if (!splashPendiente) return;
+  splashPendiente = false;
+  const txt = document.querySelector('.splash-txt');
+  if (txt && estado.usuario) txt.textContent = 'Cargando tus datos…';
+  const resto = 2000 - performance.now();
+  if (resto > 0) await new Promise((r) => setTimeout(r, resto));
+}
+
 async function mostrarRuta() {
+  await esperarSplash();
   if (limpieza) { try { limpieza(); } catch (e) { console.warn(e); } limpieza = null; }
   fijarContexto(null, null);
   window.scrollTo(0, 0);
@@ -183,6 +195,7 @@ async function iniciar() {
   if (!navigator.onLine) sinConexion = true;
   const { data } = await sb.auth.getSession();
   estado.usuario = data.session?.user || null;
+  if (estado.usuario) { const t = document.querySelector('.splash-txt'); if (t) t.textContent = 'Cargando tus datos…'; }
   try { await cargarPerfil(); } catch (e) { if (esErrorDeRed(e)) sinConexion = true; else avisarError(e); }
   activarIntegridad(esAlumno());
   if (estado.perfil?.activo) iniciarNotificaciones();

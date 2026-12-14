@@ -33,6 +33,7 @@
   .splash-nombre { font-size: 1.9rem; font-weight: 800; letter-spacing: .5px; margin: 0; }
   .splash-barra { width: 140px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .25); overflow: hidden; }
   .splash-barra::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 4px; background: #7ee07a; animation: splash-barra 1.1s ease-in-out infinite; }
+  .splash-txt { margin: -6px 0 0; font-size: .85rem; opacity: .8; }
   .splash-pie { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); font-size: .85rem; opacity: .8; margin: 0; }
   @keyframes splash-barra { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
   @keyframes splash-latido { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
@@ -45,6 +46,7 @@
     <div class="splash-logo"><img src="assets/logo-crumb-128.png" alt=""></div>
     <p class="splash-nombre">Crumb</p>
     <div class="splash-barra"></div>
+    <p class="splash-txt">Cargando…</p>
     <p class="splash-pie">Colegio San Nicolás</p>
   </div>
 </div>
