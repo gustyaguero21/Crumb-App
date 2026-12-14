@@ -26,6 +26,7 @@ const RUTAS = [
   [/^\/tarea\/([\w-]+)$/, () => import('./vistas/tarea.js')],
   [/^\/trabajo\/([\w-]+)$/, () => import('./vistas/trabajo.js')],
   [/^\/admin(?:\/(\w+))?$/, () => import('./vistas/admin.js')],
+  [/^\/material\/([\w-]+)$/, () => import('./vistas/material.js')],
 ];
 
 export function ir(ruta) {
@@ -177,7 +178,7 @@ async function refrescarSilencioso() {
   if (Date.now() - ultimaActividad < seg * 1000) return;
   const ruta = rutaActual();
   // No se toca: el editor de trabajos, el muro y el chat (ya son en tiempo real) ni nada abierto o con foco
-  if (/^\/trabajo\//.test(ruta) || /^\/clase\/[\w-]+(\/(muro|crumb))?$/.test(ruta)) return;
+  if (/^\/(trabajo|material)\//.test(ruta) || /^\/clase\/[\w-]+(\/(muro|crumb))?$/.test(ruta)) return;
   if (document.querySelector('.modal, .menu-lista, .presentando, .paleta:not(.oculto)')) return;
   const foco = document.activeElement;
   if (foco && foco !== document.body && foco.matches('input, textarea, select, [contenteditable="true"]')) return;

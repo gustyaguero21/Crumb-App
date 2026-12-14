@@ -782,3 +782,13 @@ html.osc .elegir-material { background: #111c33; }
 html.osc .material-opcion:hover { background: rgba(255, 255, 255, .05); }
 .material-opcion input[type=checkbox] { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; padding: 0; }
 .material-opcion .principal { flex: 1; text-align: left; }
+
+/* Visor de material */
+.visor-barra { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; position: sticky; top: 63px; z-index: 5; background: var(--fondo, #f3f6fb); padding: 8px 0; }
+.visor-titulo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.visor-titulo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-zona { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.visor-pagina { max-width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.visor-imagen { max-width: 100%; height: auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.visor-texto { width: 100%; max-width: 900px; white-space: pre-wrap; background: var(--fondo-card, #fff); padding: 20px; border-radius: 10px; border: 1px solid var(--borde); }
+@media (max-width: 720px) { .visor-barra { top: 52px; } .visor-barra .btn, .visor-barra button { padding: 6px 10px; } }

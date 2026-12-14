@@ -242,10 +242,7 @@ async function material(cont, { clase, soyDocente }) {
 
   async function abrir(m) {
     if (m.tipo === 'link') { window.open(m.url, '_blank', 'noopener'); return; }
-    try {
-      const r = ok(await sb.storage.from(BUCKET).createSignedUrl(m.storage_path, 600));
-      window.open(r.signedUrl, '_blank', 'noopener');
-    } catch (e) { avisarError(e); }
+    window.open(`#/material/${m.id}`, '_blank');
   }
 
   async function procesar(m, archivo) {
