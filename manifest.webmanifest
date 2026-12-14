@@ -21,7 +21,7 @@
       "type": "image/png"
     },
     {
-      "src": "assets/iconos/icono-maskable-512.png",
+      "src": "assets/iconos/icono-maskable-512-v2.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
