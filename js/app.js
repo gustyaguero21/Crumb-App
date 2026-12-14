@@ -3,7 +3,6 @@ import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlu
 import { h, vaciar, icono, avisarError, nombreDe, botonTema } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 import { iniciarNotificaciones, detenerNotificaciones, crearCampana } from './notificaciones.js';
-import { iniciarAvisoInstalar } from './instalar.js';
 
 const app = document.getElementById('app');
 let limpieza = null;
@@ -228,5 +227,6 @@ async function refrescarSilencioso() {
 }
 setInterval(refrescarSilencioso, 1000 * Math.max(3, Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 5));
 
-iniciarAvisoInstalar();
+// El aviso de instalación se carga aparte: si falla, la app igual arranca
+import('./instalar.js').then((m) => m.iniciarAvisoInstalar()).catch((e) => console.warn('Aviso de instalación:', e));
 iniciar().catch(avisarError);

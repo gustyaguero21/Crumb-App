@@ -17,10 +17,30 @@
 <meta name="apple-mobile-web-app-title" content="Crumb">
 <script src="js/tema.js"></script>
 <link rel="stylesheet" href="css/estilos.css">
+<style>
+  /* Pantalla de carga: va acá para que se vea al instante, antes que el resto */
+  .splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: linear-gradient(160deg, #002a73 0%, #003794 55%, #0b4fc0 100%); color: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .splash-logo { width: 104px; height: 104px; border-radius: 28px; background: #fff; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .25); animation: splash-latido 1.6s ease-in-out infinite; }
+  .splash-logo img { width: 78px; height: 78px; object-fit: contain; }
+  .splash-nombre { font-size: 1.9rem; font-weight: 800; letter-spacing: .5px; margin: 0; }
+  .splash-barra { width: 140px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .25); overflow: hidden; }
+  .splash-barra::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 4px; background: #7ee07a; animation: splash-barra 1.1s ease-in-out infinite; }
+  .splash-pie { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); font-size: .85rem; opacity: .8; margin: 0; }
+  @keyframes splash-barra { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  @keyframes splash-latido { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  @media (prefers-reduced-motion: reduce) { .splash-logo, .splash-barra::after { animation: none; } }
+</style>
 </head>
 <body>
 <div id="app" aria-live="polite">
-  <div class="cargando-pantalla"><img src="assets/logo-crumb-128.png" alt="" style="height:96px;width:auto"><p>Cargando Crumb…</p></div>
+  <div class="splash" role="status" aria-label="Cargando Crumb">
+    <div class="splash-logo"><img src="assets/logo-crumb-128.png" alt=""></div>
+    <p class="splash-nombre">Crumb</p>
+    <div class="splash-barra"></div>
+    <p class="splash-pie">Colegio San Nicolás</p>
+  </div>
 </div>
 <div id="toast" role="status"></div>
 <noscript>Crumb necesita JavaScript activado.</noscript>
