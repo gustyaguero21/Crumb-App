@@ -114,7 +114,8 @@ function barraSuperior() {
       nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
     crearCampana(),
     botonTema(),
-    h('button', { class: 'btn-top salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'), h('span', { class: 'txt' }, 'Salir')));
+    h('button', { class: 'btn-top salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'), h('span', { class: 'txt' }, 'Salir')),
+    h('button', { class: 'btn-menu', 'aria-label': 'Abrir menú', title: 'Menú', onclick: () => document.body.classList.add('menu-abierto') }, icono('menu')));
 }
 
 async function salir() {
@@ -181,6 +182,7 @@ async function mostrarRuta() {
   await esperarSplash();
   if (limpieza) { try { limpieza(); } catch (e) { console.warn(e); } limpieza = null; }
   fijarContexto(null, null);
+  document.body.classList.remove('menu-abierto');
   window.scrollTo(0, 0);
 
   if (recuperando) {
@@ -218,7 +220,9 @@ async function mostrarRuta() {
   const barra = barraSuperior();
   // En PC, menú lateral (salvo en el editor y el visor, que usan todo el ancho)
   if (/^\/(trabajo|material)\//.test(ruta)) vaciar(app, barra, main);
-  else vaciar(app, h('div', { class: 'marco' }, menuLateral(), h('div', { class: 'marco-der' }, barra, main)));
+  else vaciar(app, h('div', { class: 'marco' }, menuLateral(),
+    h('div', { class: 'velo-menu', onclick: () => document.body.classList.remove('menu-abierto') }),
+    h('div', { class: 'marco-der' }, barra, main)));
   // Alto real de la barra de arriba: lo usan las barras de herramientas que quedan pegadas debajo
   medirBarra(barra);
   try {
