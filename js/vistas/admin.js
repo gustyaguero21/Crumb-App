@@ -1,13 +1,21 @@
 // Administración (solo superadmin): usuarios, códigos docentes, clases y configuración.
-import { sb, ok, rpc, esSuperadmin, todas } from '../sb.js';
+import { sb, ok, rpc, esSuperadmin, puedeGestionar, todas } from '../sb.js';
 import {
-  h, vaciar, icono, campo, casilla, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, codigoLindo,
+  h, vaciar, icono, campo, casilla, confirmar, formularioModal, cargando, vacio, toast, avisarError, fecha, nombreDe, codigoLindo,
 } from '../ui.js';
 
 const PESTANAS = [['usuarios', 'Usuarios', 'usuarios'], ['clases', 'Clases', 'clases'], ['config', 'Configuración', 'ajustes']];
 
 export async function render(main, [pestana = 'usuarios']) {
-  if (!esSuperadmin()) { location.hash = '#/'; return; }
+  if (!esSuperadmin() && !puedeGestionar()) { location.hash = '#/'; return; }
+  if (!esSuperadmin()) {
+    // Admin de Planillas o directivo: solo la gestión de clases
+    const cont = h('div', null, cargando());
+    vaciar(main, h('div', { class: 'encabezado' }, h('div', { class: 'titulos' }, h('h1', null, 'Gestión de clases'),
+      h('p', null, 'Reasigná una clase a otro profesor o borrala.'))), cont);
+    await clases(cont);
+    return;
+  }
   if (!PESTANAS.some(([p]) => p === pestana)) pestana = 'usuarios';
   const cont = h('div', null, cargando());
   vaciar(main,
@@ -87,15 +95,48 @@ async function usuarios(cont) {
 
 async function clases(cont) {
   vaciar(cont, cargando());
-  const lista = ok(await sb.from('crumb_clases').select('id, nombre, curso, codigo, archivada, creado_at, docente:crumb_perfiles!crumb_clases_docente_id_fkey(nombre, apellido), miembros:crumb_miembros(count)').order('creado_at', { ascending: false }));
-  vaciar(cont, lista.length ? h('div', { class: 'card' }, h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla' },
-    h('thead', null, h('tr', null, ['Clase', 'Docente', 'Integrantes', 'Código', 'Creada'].map((t) => h('th', null, t)))),
-    h('tbody', null, lista.map((c) => h('tr', null,
-      h('td', null, h('a', { href: `#/clase/${c.id}` }, c.nombre), c.curso ? ` · ${c.curso}` : '', c.archivada ? h('span', { class: 'badge', style: { marginLeft: '6px' } }, 'Archivada') : null),
-      h('td', null, nombreDe(c.docente)),
-      h('td', null, String(c.miembros?.[0]?.count ?? 0)),
-      h('td', null, h('code', null, codigoLindo(c.codigo))),
-      h('td', { class: 'muted' }, fecha(c.creado_at))))))))
+  const [lista, profes] = await Promise.all([
+    sb.from('crumb_clases').select('id, nombre, curso, codigo, archivada, creado_at, docente_id, docente:crumb_perfiles!crumb_clases_docente_id_fkey(nombre, apellido, activo), miembros:crumb_miembros(count)').order('creado_at', { ascending: false }).then(ok),
+    sb.rpc('crumb_docentes_activos').then(ok).then((r) => r || []).catch(() => []),
+  ]);
+  const sinProfe = (c) => !c.docente_id || !c.docente || c.docente.activo === false;
+  const huerfanas = lista.filter(sinProfe).length;
+
+  async function reasignar(c) {
+    if (!profes.length) { toast('No hay profesores activos para asignar.', true); return; }
+    const hecho = await formularioModal(`Reasignar «${c.nombre}${c.curso ? ' ' + c.curso : ''}»`, (f) => {
+      f.append(
+        h('p', { class: 'muted', style: { marginBottom: '12px' } }, 'El nuevo profesor queda a cargo de la clase con todos sus alumnos, tareas, material y trabajos. El profesor anterior deja de tener acceso a esta clase.'),
+        campo('Nuevo profesor', { tag: 'select', name: 'docente', required: true, value: c.docente_id || '',
+          opciones: [['', 'Elegí un profesor…'], ...profes.map((p) => [p.id, `${nombreDe(p)} · ${p.email}`])] }));
+    }, async ({ docente }) => {
+      if (!docente) throw new Error('Elegí un profesor.');
+      await rpc('crumb_reasignar_clase', { p_clase: c.id, p_docente: docente });
+      return true;
+    }, { textoBoton: 'Reasignar' });
+    if (hecho) { toast('Clase reasignada'); clases(cont); }
+  }
+
+  async function borrar(c) {
+    const n = c.miembros?.[0]?.count ?? 0;
+    if (!await confirmar(`¿Borrar la clase «${c.nombre}${c.curso ? ' ' + c.curso : ''}»? Se borran sus tareas, material, muro, trabajos de los alumnos y chats con Crumb IA (${n} integrante${n === 1 ? '' : 's'}). Las cuentas de los alumnos no se borran. No se puede deshacer.`, { titulo: 'Borrar clase', boton: 'Borrar clase', peligro: true })) return;
+    try { ok(await sb.from('crumb_clases').delete().eq('id', c.id).select('id')).length || (() => { throw new Error('No se pudo borrar: falta correr reasignar_clase.sql en Supabase.'); })(); toast('Clase borrada'); clases(cont); }
+    catch (e) { avisarError(e); }
+  }
+
+  vaciar(cont, lista.length ? h('div', { class: 'card' },
+    huerfanas ? h('p', { class: 'aviso', style: { marginBottom: '12px' } }, `${huerfanas} clase${huerfanas === 1 ? '' : 's'} sin profesor a cargo. Reasignala${huerfanas === 1 ? '' : 's'} a un profesor o borrala${huerfanas === 1 ? '' : 's'}.`) : null,
+    h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla' },
+      h('thead', null, h('tr', null, ['Clase', 'Docente', 'Integrantes', 'Código', 'Creada', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, lista.map((c) => h('tr', null,
+        h('td', null, h('a', { href: `#/clase/${c.id}` }, c.nombre), c.curso ? ` · ${c.curso}` : '', c.archivada ? h('span', { class: 'badge', style: { marginLeft: '6px' } }, 'Archivada') : null),
+        h('td', null, sinProfe(c) ? h('span', { class: 'badge rojo' }, 'Sin profesor') : nombreDe(c.docente)),
+        h('td', null, String(c.miembros?.[0]?.count ?? 0)),
+        h('td', null, h('code', null, codigoLindo(c.codigo))),
+        h('td', { class: 'muted' }, fecha(c.creado_at)),
+        h('td', { class: 'der', style: { whiteSpace: 'nowrap' } },
+          h('button', { class: 'chico', onclick: () => reasignar(c) }, 'Reasignar'),
+          h('button', { class: 'chico peligro', style: { marginLeft: '6px' }, onclick: () => borrar(c) }, 'Borrar'))))))))
     : h('div', { class: 'card' }, vacio('clases', 'Todavía no hay clases.')));
 }
 

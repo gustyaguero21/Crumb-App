@@ -1,5 +1,5 @@
 // Arranque de Crumb: sesión, barra superior y rutas.
-import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno, esDirectivo } from './sb.js';
+import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno, esDirectivo, puedeGestionar } from './sb.js';
 import { h, vaciar, icono, avisarError, nombreDe, botonTema, logoCrumb, claseLogo, FIESTA } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 import { debeCerrarSesion, marcarSesion, olvidarMarca } from './sesion-pestana.js';
@@ -83,7 +83,8 @@ function menuLateral() {
       enlace('/', 'casa', 'Inicio', ruta === '/' || ruta === ''),
       !esAlumno() && !esSuperadmin() && !esDirectivo() ? enlace('/corregir', 'check', 'Para corregir', ruta === '/corregir', insignia) : null,
       planillas,
-      esSuperadmin() ? enlace('/admin', 'ajustes', 'Administración', ruta.startsWith('/admin')) : null),
+      esSuperadmin() ? enlace('/admin', 'ajustes', 'Administración', ruta.startsWith('/admin'))
+        : puedeGestionar() ? enlace('/admin/clases', 'ajustes', 'Gestión de clases', ruta.startsWith('/admin')) : null),
     h('div', { class: 'lat-titulo' }, esAlumno() ? 'Mis materias' : esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'),
     lista,
     h('div', { class: 'lat-yo' },
@@ -245,6 +246,10 @@ function pantallaMensaje(titulo, texto) {
 async function cargarPerfil() {
   if (!estado.usuario) { estado.perfil = null; return; }
   estado.perfil = ok(await sb.from('crumb_perfiles').select('*').eq('id', estado.usuario.id).maybeSingle());
+  estado.gestor = false;
+  if (estado.perfil && estado.perfil.rol !== 'alumno') {
+    try { const { data } = await sb.rpc('crumb_puede_gestionar'); estado.gestor = data === true; } catch { /* sin la función: nada */ }
+  }
 }
 
 async function iniciar() {
