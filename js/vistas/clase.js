@@ -148,6 +148,18 @@ export async function editarTarea(clase, tarea = null) {
     if (tarea) ok(await sb.from('crumb_tareas').update(datos).eq('id', tarea.id));
     else tareaId = ok(await sb.from('crumb_tareas').insert({ ...datos, tipo: d.tipo, clase_id: clase.id, creado_por: estado.perfil.id }).select('id').single()).id;
 
+    try {
+      await guardarMaterialTarea(tareaId, d);
+    } catch (e) {
+      // Si falla al guardar el material de una tarea NUEVA, se deshace la tarea para que no quede repetida al reintentar
+      if (!tarea) await sb.from('crumb_tareas').delete().eq('id', tareaId);
+      throw e;
+    }
+    toast(tarea ? 'Tarea actualizada' : 'Tarea publicada');
+    return true;
+  }, { textoBoton: tarea ? 'Guardar' : 'Publicar tarea', ancho: 640 });
+
+  async function guardarMaterialTarea(tareaId, d) {
     // Material elegido e indicaciones para Crumb IA
     const usar = d.con_material === 'on';
     const elegidos = new Set(usar ? materiales.filter((m) => d['mat_' + m.id] === 'on').map((m) => m.id) : []);
@@ -159,9 +171,7 @@ export async function editarTarea(clase, tarea = null) {
     if (ia || instrucciones || elegidos.size) {
       ok(await sb.from('crumb_tareas_ia').upsert({ tarea_id: tareaId, instrucciones, usar_ia: usar && (d.usar_ia === 'on' || !materiales.length), actualizado_at: new Date().toISOString() }));
     }
-    toast(tarea ? 'Tarea actualizada' : 'Tarea publicada');
-    return true;
-  }, { textoBoton: tarea ? 'Guardar' : 'Publicar tarea', ancho: 640 });
+  }
 }
 
 // ---------------------------------------------------------------- Documentos libres
