@@ -1,5 +1,5 @@
 // Página de una clase: tareas, material, alumnos, Crumb IA, integridad y ajustes.
-import { sb, ok, rpc, estado, esAlumno, esSuperadmin, todas } from '../sb.js';
+import { sb, ok, rpc, estado, esAlumno, esSuperadmin, todas, esDirectivo } from '../sb.js';
 import {
   h, vaciar, icono, campo, casilla, formularioModal, confirmar, cargando, vacio, toast, avisarError,
   fecha, nombreDe, avatar, codigoLindo, tamano, copiarTexto,
@@ -15,6 +15,7 @@ const PESTANAS_DOCENTE = [
   ['crumb', 'Crumb IA', 'chispa'], ['integridad', 'Integridad', 'escudo'], ['ajustes', 'Ajustes', 'ajustes'],
 ];
 const yaIntentados = new Set();
+const PESTANAS_DIRECTIVO = [['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['material', 'Material', 'archivo'], ['alumnos', 'Alumnos', 'usuarios']];
 const PESTANAS_ALUMNO = [['muro', 'Muro', 'chat'], ['tareas', 'Tareas', 'tarea'], ['documentos', 'Documentos', 'documento'], ['material', 'Material', 'archivo'], ['crumb', 'Crumb IA', 'chispa']];
 
 export async function render(main, [claseId, pestana = 'muro']) {
@@ -23,7 +24,8 @@ export async function render(main, [claseId, pestana = 'muro']) {
   if (!clase) throw new Error('No encontramos esta clase o no sos parte de ella.');
   const miembro = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', claseId).eq('usuario_id', estado.perfil.id).maybeSingle());
   const soyDocente = miembro?.rol === 'docente' || esSuperadmin();
-  const pestanas = soyDocente ? PESTANAS_DOCENTE : PESTANAS_ALUMNO;
+  const soloLectura = !miembro && !soyDocente && esDirectivo();   // directivo mirando una clase ajena
+  const pestanas = soyDocente ? PESTANAS_DOCENTE : soloLectura ? PESTANAS_DIRECTIVO : PESTANAS_ALUMNO;
   if (!pestanas.some(([p]) => p === pestana)) pestana = 'muro';
   fijarContexto(claseId, null);
 
@@ -44,17 +46,18 @@ export async function render(main, [claseId, pestana = 'muro']) {
     contenido);
 
   const vistas = { muro, tareas, documentos, material, alumnos, crumb, integridad, ajustes };
-  return vistas[pestana](contenido, { clase, soyDocente });
+  return vistas[pestana](contenido, { clase, soyDocente, soloLectura });
 }
 
 // ---------------------------------------------------------------- Tareas
-async function tareas(cont, { clase, soyDocente }) {
+async function tareas(cont, { clase, soyDocente, soloLectura }) {
   vaciar(cont, cargando());
   const lista = ok(await sb.from('crumb_tareas').select('*').eq('clase_id', clase.id)
     .order('vence_at', { ascending: true, nullsFirst: false }).order('creado_at', { ascending: false }));
 
   let porTarea = {};
-  if (soyDocente) {
+  const verConteos = soyDocente || soloLectura;
+  if (verConteos) {
     const trabajos = await todas(() => sb.from('crumb_trabajos').select('tarea_id, estado').eq('clase_id', clase.id));
     for (const t of trabajos) {
       porTarea[t.tarea_id] ??= { total: 0, entregados: 0 };
@@ -69,7 +72,7 @@ async function tareas(cont, { clase, soyDocente }) {
   const fila = (t) => {
     const vencida = t.vence_at && new Date(t.vence_at) < new Date();
     let derecha;
-    if (soyDocente) {
+    if (verConteos) {
       const c = porTarea[t.id] || { entregados: 0 };
       derecha = h('span', { class: 'badge azul' }, `${c.entregados} entregado${c.entregados === 1 ? '' : 's'}`);
     } else {
@@ -326,7 +329,7 @@ async function material(cont, { clase, soyDocente }) {
 }
 
 // ---------------------------------------------------------------- Alumnos
-async function alumnos(cont, { clase }) {
+async function alumnos(cont, { clase, soloLectura }) {
   vaciar(cont, cargando());
   const lista = ok(await sb.rpc('crumb_integrantes', { p_clase: clase.id }));
   const alumnosL = lista.filter((p) => p.rol === 'alumno');
@@ -335,7 +338,7 @@ async function alumnos(cont, { clase }) {
   const recargar = () => alumnos(cont, { clase });
 
   vaciar(cont,
-    h('div', { class: 'card franja' },
+    soloLectura ? null : h('div', { class: 'card franja' },
       h('div', { class: 'encabezado', style: { marginBottom: 0 } },
         h('div', { class: 'titulos' }, h('h2', null, 'Invitar alumnos'),
           h('p', null, 'Los alumnos crean su cuenta con este código y quedan en la clase. Si ya tienen cuenta, lo usan en "Unirme a una clase".')),
@@ -353,7 +356,7 @@ async function alumnos(cont, { clase }) {
           h('td', null, h('span', { style: { display: 'inline-flex', gap: '8px', alignItems: 'center' } }, avatar({ ...p, id: p.usuario_id }), nombreDe(p))),
           h('td', { class: 'muted' }, p.email || ''),
           h('td', { class: 'muted' }, fecha(p.unido_at)),
-          h('td', { class: 'der' }, h('button', { class: 'chico peligro', onclick: async () => {
+          h('td', { class: 'der' }, soloLectura ? null : h('button', { class: 'chico peligro', onclick: async () => {
             if (!await confirmar(`¿Sacar a ${nombreDe(p)} de la clase? Sus trabajos quedan guardados.`, { peligro: true, boton: 'Sacar' })) return;
             try { ok(await sb.from('crumb_miembros').delete().eq('clase_id', clase.id).eq('usuario_id', p.usuario_id)); recargar(); } catch (e) { avisarError(e); }
           } }, 'Sacar')))))))

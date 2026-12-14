@@ -1,5 +1,5 @@
 // Inicio: las clases de la persona.
-import { sb, ok, rpc, estado, esDocente, esAlumno } from '../sb.js';
+import { sb, ok, rpc, estado, esDocente, esAlumno, esDirectivo, esSuperadmin } from '../sb.js';
 import { h, vaciar, icono, campo, formularioModal, cargando, vacio, nombreDe, toast, avatar, fecha } from '../ui.js';
 
 export const COLORES_CLASE = [
@@ -26,8 +26,16 @@ export async function render(main) {
         docente:crumb_perfiles!crumb_clases_docente_id_fkey(id, nombre, apellido),
         miembros:crumb_miembros(rol), tareas:crumb_tareas(id, titulo, vence_at), trabajos:crumb_trabajos(tarea_id, estado))`)
       .eq('usuario_id', estado.perfil.id));
-    const clases = filas.filter((f) => f.clase).map((f) => ({ ...f.clase, miRol: f.rol }))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    let clases = filas.filter((f) => f.clase).map((f) => ({ ...f.clase, miRol: f.rol }));
+    if (esDirectivo() && !esSuperadmin()) {
+      // Directivo: ve todas las clases del colegio (las que no son suyas, solo para mirar)
+      const mias = new Set(clases.map((c) => c.id));
+      const todasLasClases = ok(await sb.from('crumb_clases').select(`id, nombre, curso, color, archivada,
+        docente:crumb_perfiles!crumb_clases_docente_id_fkey(id, nombre, apellido),
+        miembros:crumb_miembros(rol), tareas:crumb_tareas(id, titulo, vence_at), trabajos:crumb_trabajos(tarea_id, estado)`));
+      clases = clases.concat(todasLasClases.filter((c) => !mias.has(c.id)).map((c) => ({ ...c, miRol: 'directivo' })));
+    }
+    clases.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     const activas = clases.filter((c) => !c.archivada);
     const archivadas = clases.filter((c) => c.archivada);
     if (!clases.length) {
@@ -45,7 +53,7 @@ export async function render(main) {
   }
 
   function tarjeta(c) {
-    const soyDocente = c.miRol === 'docente';
+    const soyDocente = c.miRol === 'docente' || c.miRol === 'directivo';
     const ahora = new Date();
     const alumnos = (c.miembros || []).filter((m) => m.rol === 'alumno').length;
     const tareas = c.tareas || [];

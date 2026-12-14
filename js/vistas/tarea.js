@@ -1,5 +1,5 @@
 // Una tarea: consigna + (alumno) su trabajo / (docente) las entregas.
-import { sb, ok, rpc, estado, esSuperadmin } from '../sb.js';
+import { sb, ok, rpc, estado, esSuperadmin, esDirectivo } from '../sb.js';
 import { h, vaciar, icono, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, avatar } from '../ui.js';
 import { fijarContexto } from '../integridad.js';
 import { editarTarea } from './clase.js';
@@ -12,6 +12,7 @@ export async function render(main, [tareaId]) {
   const clase = tarea.clase;
   const miembro = ok(await sb.from('crumb_miembros').select('rol').eq('clase_id', clase.id).eq('usuario_id', estado.perfil.id).maybeSingle());
   const soyDocente = miembro?.rol === 'docente' || esSuperadmin();
+  const soloLectura = !miembro && !soyDocente && esDirectivo();
   fijarContexto(clase.id, null);
 
   const vencida = tarea.vence_at && new Date(tarea.vence_at) < new Date();
@@ -33,12 +34,12 @@ export async function render(main, [tareaId]) {
             try { ok(await sb.from('crumb_tareas').delete().eq('id', tarea.id)); toast('Tarea borrada'); location.hash = `#/clase/${clase.id}`; } catch (e) { avisarError(e); }
           } }, icono('papelera'))) : null),
       tarea.consigna ? h('p', { class: 'consigna' }, tarea.consigna) : h('p', { class: 'muted' }, 'Sin consigna escrita.'),
-      vencida && !soyDocente ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null,
+      vencida && !soyDocente && !soloLectura ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null,
       zonaMaterial),
     zona);
   await materialDeTarea(zonaMaterial, tarea, soyDocente);
 
-  if (soyDocente) await vistaDocente(zona, tarea);
+  if (soyDocente || soloLectura) await vistaDocente(zona, tarea);
   else await vistaAlumno(zona, tarea);
 }
 

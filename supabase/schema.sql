@@ -1212,7 +1212,7 @@ create policy docente on public.crumb_tareas_ia for all to authenticated
   with check (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_es_docente_de(t.clase_id)));
 revoke all on public.crumb_tareas_ia from anon, authenticated;
 grant select, delete on public.crumb_tareas_ia to authenticated;
-grant insert (tarea_id, instrucciones, usar_ia, actualizado_at), update (instrucciones, usar_ia, actualizado_at) on public.crumb_tareas_ia to authenticated;
+grant insert (tarea_id, instrucciones, usar_ia, actualizado_at), update (tarea_id, instrucciones, usar_ia, actualizado_at) on public.crumb_tareas_ia to authenticated;
 grant all on public.crumb_tareas_ia to service_role;
 
 -- Búsqueda en el material: de toda la clase, o solo el elegido para una tarea
@@ -1230,3 +1230,98 @@ language sql stable set search_path = public, extensions as $$
 $$;
 revoke all on function public.crumb_buscar_fragmentos(uuid, vector, int, uuid) from public, anon;
 grant execute on function public.crumb_buscar_fragmentos(uuid, vector, int, uuid) to authenticated, service_role;
+
+-- =====================================================================
+--  Directivos (ven todas las clases) y preceptores sin acceso
+-- =====================================================================
+
+-- ---------- Preceptores: no entran a Crumb (por si no se corrió preceptores.sql)
+create or replace function public.crumb_desde_profesor() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into crumb_perfiles (id, email, nombre, apellido, rol, activo)
+  values (new.id, lower(coalesce(new.email, '')),
+          left(coalesce(nullif(trim(new.nombre), ''), nullif(split_part(coalesce(new.email, ''), '@', 1), ''), 'Docente'), 80),
+          left(coalesce(trim(new.apellido), ''), 80),
+          case when new.rol = 'superadmin' then 'superadmin' else 'docente' end,
+          coalesce(new.activo, true) and new.rol is distinct from 'preceptor')   -- los preceptores no entran a Crumb
+  on conflict (id) do update set
+    email = excluded.email, nombre = excluded.nombre, apellido = excluded.apellido,
+    rol = excluded.rol, activo = excluded.activo;
+  return new;
+end $$;
+update public.crumb_perfiles cp set activo = false
+  from public.profesores p where p.id = cp.id and p.rol = 'preceptor' and cp.activo;
+
+-- ---------- Directivos
+alter table public.crumb_perfiles add column if not exists directivo boolean not null default false;
+
+create or replace function public.crumb_es_directivo() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select directivo from crumb_perfiles where id = auth.uid() and activo and rol in ('docente', 'superadmin')), false)
+$$;
+
+-- Puede VER la clase: miembros, superadmin y directivos
+create or replace function public.crumb_puede_ver_clase(p_clase uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_es_miembro(p_clase) or crumb_es_directivo()
+$$;
+
+create or replace function public.crumb_puede_ver_trabajo(p_trabajo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select crumb_tiene_acceso(p_trabajo) or exists (
+    select 1 from crumb_trabajos t where t.id = p_trabajo and (crumb_es_docente_de(t.clase_id) or crumb_es_directivo()))
+$$;
+
+-- El superadmin marca o desmarca directivos (solo personal del colegio, no alumnos)
+create or replace function public.crumb_fijar_directivo(p_usuario uuid, p_valor boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not crumb_es_superadmin() then raise exception 'Sin permiso'; end if;
+  if not exists (select 1 from crumb_perfiles where id = p_usuario and rol in ('docente', 'superadmin') and activo) then
+    raise exception 'Solo se puede elegir como directivo a personal activo del colegio';
+  end if;
+  update crumb_perfiles set directivo = coalesce(p_valor, false) where id = p_usuario;
+end $$;
+
+-- Lectura: los directivos ven todas las clases (solo leer; para escribir siguen valiendo las reglas de siempre)
+drop policy if exists leer on public.crumb_clases;
+create policy leer on public.crumb_clases for select to authenticated
+  using (crumb_puede_ver_clase(id) or (docente_id = auth.uid() and crumb_rol() is not null));
+drop policy if exists leer on public.crumb_miembros;
+create policy leer on public.crumb_miembros for select to authenticated
+  using (usuario_id = auth.uid() or crumb_puede_ver_clase(clase_id));
+drop policy if exists leer on public.crumb_materiales;
+create policy leer on public.crumb_materiales for select to authenticated using (crumb_puede_ver_clase(clase_id));
+drop policy if exists leer on public.crumb_tareas;
+create policy leer on public.crumb_tareas for select to authenticated using (crumb_puede_ver_clase(clase_id));
+drop policy if exists leer on public.crumb_muro;
+create policy leer on public.crumb_muro for select to authenticated using (crumb_puede_ver_clase(clase_id));
+drop policy if exists leer on public.crumb_muro_respuestas;
+create policy leer on public.crumb_muro_respuestas for select to authenticated using (crumb_puede_ver_clase(clase_id));
+drop policy if exists leer on public.crumb_tarea_materiales;
+create policy leer on public.crumb_tarea_materiales for select to authenticated
+  using (exists (select 1 from public.crumb_tareas t where t.id = tarea_id and public.crumb_puede_ver_clase(t.clase_id)));
+-- Perfiles: el directivo ve los nombres de alumnos y docentes
+drop policy if exists leer on public.crumb_perfiles;
+create policy leer on public.crumb_perfiles for select to authenticated
+  using (id = auth.uid() or crumb_es_superadmin() or crumb_es_directivo() or crumb_comparte_clase(id));
+-- Archivos del material
+drop policy if exists crumb_material_leer on storage.objects;
+create policy crumb_material_leer on storage.objects for select to authenticated
+  using (bucket_id = 'crumb-material' and public.crumb_puede_ver_clase(public.crumb_clase_de_ruta(name)));
+
+grant execute on function public.crumb_es_directivo(), public.crumb_puede_ver_clase(uuid), public.crumb_fijar_directivo(uuid, boolean) to authenticated;
+revoke execute on function public.crumb_fijar_directivo(uuid, boolean) from anon, public;
+
+-- Lista de integrantes de una clase: también para directivos (sin emails)
+create or replace function public.crumb_integrantes(p_clase uuid)
+returns table (usuario_id uuid, nombre text, apellido text, email text, rol text, unido_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.nombre, p.apellido,
+         case when crumb_es_docente_de(p_clase) then p.email else null end,
+         m.rol, m.unido_at
+  from crumb_miembros m join crumb_perfiles p on p.id = m.usuario_id
+  where m.clase_id = p_clase and crumb_puede_ver_clase(p_clase) and p.activo
+  order by m.rol, p.apellido, p.nombre
+$$;

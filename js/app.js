@@ -185,6 +185,14 @@ async function refrescarSilencioso() {
   const encontrada = RUTAS.find(([re]) => re.test(ruta));
   const viejo = app.querySelector(':scope > main.pagina');
   if (!encontrada || !viejo) return;
+  // Si escribiste un filtro o elegiste algo en la pantalla, no se actualiza (se perdería lo que hiciste)
+  const tocado = [...viejo.querySelectorAll('input, textarea, select')].some((el) => {
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (el.tagName === 'SELECT') return [...el.options].some((o) => o.selected !== o.defaultSelected);
+    if (el.type === 'file') return el.files?.length > 0;
+    return el.value !== el.defaultValue;
+  });
+  if (tocado) return;
 
   refrescando = true;
   const inicio = ultimaActividad;

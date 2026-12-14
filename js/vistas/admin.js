@@ -27,7 +27,7 @@ async function estadisticas(el) {
     return count ?? 0;
   };
   const [docentes, alumnos, clasesN, trabajos] = await Promise.all([
-    contar('crumb_perfiles', (q) => q.in('rol', ['docente', 'superadmin'])),
+    contar('crumb_perfiles', (q) => q.in('rol', ['docente', 'superadmin']).eq('activo', true)),
     contar('crumb_perfiles', (q) => q.eq('rol', 'alumno')),
     contar('crumb_clases', (q) => q.eq('archivada', false)),
     contar('crumb_trabajos'),
@@ -39,23 +39,32 @@ async function estadisticas(el) {
 
 async function usuarios(cont) {
   vaciar(cont, cargando());
-  const lista = await todas(() => sb.from('crumb_perfiles').select('*').order('rol').order('apellido').order('nombre'));
+  // Los preceptores de Planillas no usan Crumb: no se muestran
+  const preceptores = new Set((await sb.from('profesores').select('id').eq('rol', 'preceptor')).data?.map((x) => x.id) || []);
+  const lista = (await todas(() => sb.from('crumb_perfiles').select('*').order('rol').order('apellido').order('nombre')))
+    .filter((p) => !preceptores.has(p.id));
   const buscar = h('input', { type: 'search', placeholder: 'Buscar por nombre o email', style: { maxWidth: '320px' } });
-  const filtroRol = h('select', { style: { maxWidth: '170px' } }, [['', 'Todos los roles'], ['superadmin', 'Superadmin'], ['docente', 'Docentes'], ['alumno', 'Alumnos']].map(([v, t]) => h('option', { value: v }, t)));
+  const filtroRol = h('select', { style: { maxWidth: '170px' } }, [['', 'Todos los roles'], ['superadmin', 'Superadmin'], ['directivo', 'Directivos'], ['docente', 'Docentes'], ['alumno', 'Alumnos']].map(([v, t]) => h('option', { value: v }, t)));
   const cuerpo = h('tbody');
   const dibujar = () => {
     const q = buscar.value.trim().toLowerCase();
-    const filas = lista.filter((p) => (!filtroRol.value || p.rol === filtroRol.value) && (!q || `${nombreDe(p)} ${p.email}`.toLowerCase().includes(q)));
+    const filas = lista.filter((p) => (!filtroRol.value || (filtroRol.value === 'directivo' ? p.directivo : p.rol === filtroRol.value)) && (!q || `${nombreDe(p)} ${p.email}`.toLowerCase().includes(q)));
     vaciar(cuerpo, filas.slice(0, 500).map((p) => {
       const ROLES = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' };
       const esAlumnoFila = p.rol === 'alumno';
       return h('tr', null,
         h('td', null, h('b', null, nombreDe(p))),
         h('td', { class: 'muted' }, p.email),
-        h('td', null, h('span', { class: 'badge ' + (esAlumnoFila ? '' : 'azul') }, ROLES[p.rol] || p.rol)),
+        h('td', null, h('span', { class: 'badge ' + (esAlumnoFila ? '' : 'azul') }, ROLES[p.rol] || p.rol),
+          p.directivo ? h('span', { class: 'badge verde', style: { marginLeft: '4px' } }, 'Directivo') : null),
         h('td', null, p.activo ? h('span', { class: 'badge verde' }, 'Activo') : h('span', { class: 'badge rojo' }, 'Pausado')),
         h('td', { class: 'muted' }, fecha(p.creado_at)),
-        h('td', { class: 'der' }, !esAlumnoFila ? h('span', { class: 'muted', title: 'Roles y pausas del personal se manejan en Planillas → Usuarios' }, 'Desde Planillas')
+        h('td', { class: 'der' }, p.rol === 'superadmin' ? h('span', { class: 'muted' }, 'Ve todo') : !esAlumnoFila ? h('label', { class: 'check', title: 'Un directivo ve todas las clases del colegio, sin poder modificarlas' },
+            h('input', { type: 'checkbox', checked: !!p.directivo, disabled: !p.activo, onchange: async (e) => {
+              const valor = e.target.checked;
+              try { await rpc('crumb_fijar_directivo', { p_usuario: p.id, p_valor: valor }); p.directivo = valor; toast(valor ? `${nombreDe(p)} ahora es directivo` : `${nombreDe(p)} ya no es directivo`); dibujar(); }
+              catch (err) { e.target.checked = !valor; avisarError(err); }
+            } }), 'Directivo')
           : h('button', { class: 'chico' + (p.activo ? ' peligro' : ''), onclick: async () => {
             if (p.activo && !await confirmar(`${nombreDe(p)} no va a poder entrar hasta que lo reactives. Sus trabajos quedan guardados.`, { boton: 'Pausar', peligro: true })) return;
             try { await rpc('crumb_pausar_alumno', { p_usuario: p.id, p_pausar: p.activo }); p.activo = !p.activo; dibujar(); } catch (e) { avisarError(e); }
@@ -73,7 +82,7 @@ async function usuarios(cont) {
     h('div', { class: 'acciones', style: { marginBottom: '12px' } }, buscar, filtroRol),
     h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla' },
       h('thead', null, h('tr', null, ['Nombre', 'Email', 'Rol', 'Estado', 'Alta', ''].map((t) => h('th', null, t)))), cuerpo)),
-    h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Los docentes son los de Planillas: sus roles y pausas se manejan en Planillas → Usuarios. Para borrar la cuenta de un alumno: Supabase → Authentication → Users.')));
+    h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Los docentes son los de Planillas (sus roles y pausas se manejan en Planillas → Usuarios; los preceptores no usan Crumb). Tildá "Directivo" para que alguien vea todas las clases del colegio sin poder modificarlas.')));
 }
 
 async function clases(cont) {

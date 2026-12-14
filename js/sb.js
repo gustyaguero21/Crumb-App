@@ -21,6 +21,7 @@ export const estado = { usuario: null, perfil: null };
 export const esAlumno = () => estado.perfil?.rol === 'alumno';
 export const esDocente = () => ['docente', 'superadmin'].includes(estado.perfil?.rol);
 export const esSuperadmin = () => estado.perfil?.rol === 'superadmin';
+export const esDirectivo = () => !!estado.perfil?.directivo && estado.perfil?.rol !== 'alumno';
 
 const TRADUCCIONES = [
   [/invalid login credentials/i, 'Email o contraseña incorrectos.'],

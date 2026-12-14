@@ -21,13 +21,13 @@ function textoConEnlaces(texto) {
   return partes;
 }
 
-export async function muro(cont, { clase, soyDocente }) {
+export async function muro(cont, { clase, soyDocente, soloLectura = false }) {
   const yo = estado.perfil.id;
   const lista = h('div', { class: 'muro-lista' }, cargando());
   const abiertos = new Set();   // publicaciones con todas las respuestas a la vista
   let modo = clase.muro_modo || 'todos';
-  const puedePublicar = () => soyDocente || (modo === 'todos' && !clase.archivada);
-  const puedeResponder = () => soyDocente || ((modo === 'todos' || modo === 'comentar') && !clase.archivada);
+  const puedePublicar = () => !soloLectura && (soyDocente || (modo === 'todos' && !clase.archivada));
+  const puedeResponder = () => !soloLectura && (soyDocente || ((modo === 'todos' || modo === 'comentar') && !clase.archivada));
 
   // ---------- Escribir ----------
   const texto = h('textarea', { rows: 3, maxlength: 4000, placeholder: soyDocente ? 'Escribí un anuncio o un mensaje para la clase…' : 'Escribí tu consulta o algo para compartir con la clase…', 'aria-label': 'Nueva publicación' });
@@ -56,7 +56,7 @@ export async function muro(cont, { clase, soyDocente }) {
   function dibujarZonaEscribir() {
     vaciar(zonaEscribir,
       puedePublicar() ? form : null,
-      !soyDocente && !puedePublicar() ? (avisoModo.textContent = clase.archivada ? 'La clase está archivada: el muro es solo para leer.'
+      !soyDocente && !puedePublicar() ? (avisoModo.textContent = soloLectura ? 'Estás viendo esta clase como directivo: solo lectura.' : clase.archivada ? 'La clase está archivada: el muro es solo para leer.'
         : modo === 'comentar' ? 'En esta clase los alumnos pueden responder las publicaciones del docente.'
           : 'En esta clase solo el docente publica en el muro.', avisoModo) : null);
   }
@@ -149,7 +149,7 @@ export async function muro(cont, { clase, soyDocente }) {
   // En vivo: si alguien publica o responde, se actualiza solo
   let timer;
   const refrescar = () => { clearTimeout(timer); timer = setTimeout(() => cargar().catch(() => {}), 400); };
-  const canal = sb.channel(`muro-${clase.id}`)
+  const canal = sb.channel(`muro-${clase.id}-${Math.random().toString(36).slice(2, 8)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'crumb_muro', filter: `clase_id=eq.${clase.id}` }, refrescar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'crumb_muro_respuestas', filter: `clase_id=eq.${clase.id}` }, refrescar)
     .subscribe();
