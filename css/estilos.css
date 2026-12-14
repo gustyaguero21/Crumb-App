@@ -914,3 +914,26 @@ html.osc .fondo-ingreso { background: #0b1830; }
 html:not(.osc) .caja-ingreso input { background: var(--fondo); min-height: 50px; }
 .caja-ingreso form > button[type=submit] { min-height: 52px; background: var(--tinta); border-color: var(--tinta); }
 html.osc .caja-ingreso form > button[type=submit] { background: var(--azul); border-color: var(--azul); }
+.fecha-hoy { display: block; font-size: .9rem; color: var(--suave); font-weight: 600; margin-bottom: 4px; }
+.fecha-hoy::first-letter { text-transform: uppercase; }
+.encabezado h1 { font-size: 2rem; }
+.resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 28px; }
+@media (max-width: 900px) { .resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.resumen .dato { background: #fff; border: 1px solid var(--borde); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.resumen .dato b { font-size: 2rem; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+.resumen .dato-titulo { font-size: .85rem; color: var(--suave); font-weight: 600; }
+.resumen .dato-nota { font-size: .82rem; color: var(--suave); font-weight: 600; }
+.resumen .dato-nota.alerta { color: #B45309; }
+.resumen .dato.oscuro { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+.resumen .dato.oscuro .dato-titulo { color: #C7CEDD; }
+.resumen .dato.oscuro .dato-nota { color: #FCD34D; }
+html.osc .resumen .dato:not(.oscuro) { background: #16213a; border-color: #2b3a55; }
+html.osc .resumen .dato.oscuro { background: #0b1830; border-color: #2b3a55; }
+@media (max-width: 640px) { .resumen .dato { padding: 14px; } .resumen .dato b { font-size: 1.6rem; } .encabezado h1 { font-size: 1.6rem; } }
+.titulo-seccion { font-size: 1.15rem; margin-bottom: 14px; }
+.clase-card .banda { height: 96px; }
+.clase-card .banda::before, .clase-card .banda::after { display: none; }
+.clase-card .banda-icono { background: rgba(255, 255, 255, .18); box-shadow: none; width: 52px; height: 52px; border-radius: 14px; }
+.clase-card .banda-icono svg.i { width: 28px; height: 28px; }
+.clase-card .banda-texto { text-shadow: none; }
+.clase-card .proxima { border-radius: 12px; }

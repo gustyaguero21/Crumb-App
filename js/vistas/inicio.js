@@ -13,7 +13,8 @@ export async function render(main) {
   vaciar(main,
     h('div', { class: 'encabezado' },
       h('div', { class: 'titulos' },
-        h('h1', null, `Hola, ${estado.perfil.nombre}`),
+        h('span', { class: 'fecha-hoy' }, new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('h1', null, `${saludo()}, ${estado.perfil.nombre}`),
         h('p', null, esAlumno() ? 'Estas son tus clases.' : 'Tus clases y lo que tus alumnos tienen para hacer.')),
       h('div', { class: 'acciones' },
         esDocente() && !esSuperadmin() ? h('button', { class: 'pri', onclick: nuevaClase }, icono('mas'), 'Nueva clase') : null,
@@ -45,11 +46,43 @@ export async function render(main) {
       return;
     }
     vaciar(lista,
+      resumen(activas),
+      h('h2', { class: 'titulo-seccion' }, 'Mis clases'),
       h('div', { class: 'grilla grilla-clases' }, activas.map(tarjeta)),
       archivadas.length ? h('div', { style: { marginTop: '20px' } },
         h('button', { class: 'link', onclick: () => { verArchivadas.valor = !verArchivadas.valor; cargar(); } },
           verArchivadas.valor ? 'Ocultar clases archivadas' : `Ver clases archivadas (${archivadas.length})`),
         verArchivadas.valor ? h('div', { class: 'grilla grilla-clases', style: { marginTop: '12px', opacity: '.75' } }, archivadas.map(tarjeta)) : null) : null);
+  }
+
+  function resumen(clases) {
+    const ahora = new Date();
+    const dato = (titulo, valor, nota, oscuro, alerta) => h('div', { class: 'dato' + (oscuro ? ' oscuro' : '') },
+      h('span', { class: 'dato-titulo' }, titulo), h('b', null, String(valor)), nota ? h('span', { class: 'dato-nota' + (alerta ? ' alerta' : '') }, nota) : null);
+    const tareas = clases.flatMap((c) => c.tareas || []);
+    const activas = tareas.filter((t) => !t.vence_at || new Date(t.vence_at) > ahora);
+    if (esAlumno()) {
+      let pend = 0, hechas = 0;
+      for (const c of clases) {
+        const listas = new Set((c.trabajos || []).filter((t) => t.estado !== 'borrador').map((t) => t.tarea_id));
+        for (const t of c.tareas || []) { if (listas.has(t.id)) hechas++; else pend++; }
+      }
+      return h('div', { class: 'resumen' },
+        dato('Tareas pendientes', pend, pend ? 'Revisá las fechas de entrega' : '¡Estás al día!', false, pend > 0),
+        dato('Tareas entregadas', hechas),
+        dato('Mis clases', clases.length),
+        dato('Crumb IA', 'Pistas', 'Te ayuda sin darte la respuesta', true));
+    }
+    const docente = clases.filter((c) => c.miRol === 'docente');
+    const revisar = docente.reduce((n, c) => n + (c.trabajos || []).filter((t) => t.estado === 'entregado').length, 0);
+    const alumnos = docente.reduce((n, c) => n + (c.miembros || []).filter((m) => m.rol === 'alumno').length, 0);
+    const semana = new Date(ahora.getTime() + 7 * 864e5);
+    const vencen = activas.filter((t) => t.vence_at && new Date(t.vence_at) <= semana).length;
+    return h('div', { class: 'resumen' },
+      dato('Entregas para revisar', revisar, revisar ? 'Te están esperando' : 'Todo revisado', false, revisar > 0),
+      dato('Tareas activas', activas.length, vencen ? `${vencen} vence${vencen === 1 ? '' : 'n'} esta semana` : `en ${clases.length} clase${clases.length === 1 ? '' : 's'}`, false, vencen > 0),
+      dato('Alumnos', alumnos, `en ${docente.length} clase${docente.length === 1 ? '' : 's'}`),
+      dato('Crumb IA', 'Activa', 'Da pistas, no respuestas', true));
   }
 
   function tarjeta(c) {
@@ -77,7 +110,7 @@ export async function render(main) {
 
     return h('article', { class: 'clase-card' },
       h('a', { class: 'cubrir', href: `#/clase/${c.id}`, 'aria-label': `Abrir ${c.nombre}` }),
-      h('div', { class: 'banda', style: { background: `linear-gradient(135deg, ${c.color} 0%, ${oscurecer(c.color, 0.45)} 100%)` } },
+      h('div', { class: 'banda', style: { background: c.color } },
         h('span', { class: 'banda-icono' }, icono(iconoMateria(c.nombre))),
         h('div', { class: 'banda-texto' },
           h('b', null, c.nombre),
@@ -150,4 +183,9 @@ function oscurecer(hex, cuanto) {
   const n = parseInt(hex.slice(1), 16);
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * (1 - cuanto)));
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+function saludo() {
+  const h = new Date().getHours();
+  return h < 13 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
 }
