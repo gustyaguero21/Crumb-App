@@ -1067,3 +1067,8 @@ html.osc .buscador { background: #16213a; border-color: #2b3a55; }
 }
 .encabezado:has(.fecha-hoy) { align-items: flex-end; margin-bottom: 22px; }
 .lat-yo { padding: 10px; } .lat-yo-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Logo festivo: se recortan las puntas blancas de la imagen */
+img.logo-festivo { border-radius: 24%; object-fit: cover; clip-path: inset(0 round 24%); }
+.lat-marca img.logo-festivo { width: 40px; height: 40px; }
+.heroe-ingreso .logo-tile.festivo { background: #0b1530; }
+.heroe-ingreso .logo-tile.festivo img { clip-path: inset(0 round 24%); }

@@ -85,7 +85,7 @@ function menuLateral() {
     lista,
     h('div', { class: 'lat-yo' },
       h('span', { class: 'lat-ini' }, nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
-      h('div', { class: 'lat-yo-txt' }, h('b', null, nombreDe(p)), h('small', null, rolTexto)),
+      h('div', { class: 'lat-yo-txt' }, h('b', { title: nombreDe(p) }, (p.nombre || nombreDe(p)).trim().split(/\s+/)[0]), h('small', null, rolTexto)),
       botonTema('lat-tema'),
       h('button', { class: 'lat-salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'))));
 }
