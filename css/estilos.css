@@ -792,3 +792,15 @@ html.osc .material-opcion:hover { background: rgba(255, 255, 255, .05); }
 .visor-imagen { max-width: 100%; height: auto; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
 .visor-texto { width: 100%; max-width: 900px; white-space: pre-wrap; background: var(--fondo-card, #fff); padding: 20px; border-radius: 10px; border: 1px solid var(--borde); }
 @media (max-width: 720px) { .visor-barra { top: 52px; } .visor-barra .btn, .visor-barra button { padding: 6px 10px; } }
+
+/* Aviso para instalar la app */
+.aviso-instalar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 900; max-width: 520px; margin: 0 auto; display: flex; gap: 12px; align-items: flex-start; padding: 14px 14px 14px 16px; background: var(--fondo-card, #fff); color: var(--texto); border: 1px solid var(--borde); border-radius: 16px; box-shadow: 0 10px 30px rgba(15, 23, 42, .25); transform: translateY(140%); transition: transform .3s ease; }
+.aviso-instalar.visible { transform: translateY(0); }
+.aviso-instalar-icono { width: 48px; height: 48px; border-radius: 12px; flex: none; }
+.aviso-instalar-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.aviso-instalar-texto small { color: var(--suave); font-size: .85rem; }
+.aviso-instalar-btn { align-self: flex-start; margin-top: 6px; }
+.aviso-instalar-pasos { margin: 4px 0 0; padding-left: 18px; font-size: .9rem; display: grid; gap: 4px; }
+.ios-compartir { display: inline-flex; vertical-align: -4px; color: #0a84ff; }
+.aviso-instalar-cerrar { flex: none; min-height: 32px; min-width: 32px; padding: 4px; }
+html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }

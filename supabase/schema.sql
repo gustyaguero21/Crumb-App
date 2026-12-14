@@ -186,7 +186,7 @@ create table if not exists public.crumb_chat (
   id bigserial primary key,
   clase_id uuid not null references public.crumb_clases (id) on delete cascade,
   usuario_id uuid not null references public.crumb_perfiles (id) on delete cascade,
-  trabajo_id uuid references public.crumb_trabajos (id) on delete set null,
+  trabajo_id uuid references public.crumb_trabajos (id) on delete cascade,
   autor text not null check (autor in ('alumno', 'crumb')),
   contenido text not null check (char_length(contenido) <= 8000),
   fuentes jsonb,
@@ -1325,3 +1325,8 @@ language sql stable security definer set search_path = public as $$
   where m.clase_id = p_clase and crumb_puede_ver_clase(p_clase) and p.activo
   order by m.rol, p.apellido, p.nombre
 $$;
+
+-- Los chats de Crumb IA de un trabajo se borran con el trabajo (y con la tarea)
+alter table public.crumb_chat drop constraint if exists crumb_chat_trabajo_id_fkey;
+alter table public.crumb_chat add constraint crumb_chat_trabajo_id_fkey
+  foreign key (trabajo_id) references public.crumb_trabajos (id) on delete cascade;
