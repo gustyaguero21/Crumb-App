@@ -18,3 +18,4 @@ window.addEventListener('beforeinstallprompt', function (e) {
   window.__crumbInstalar = e;
   window.dispatchEvent(new Event('crumb-instalable'));
 });
+

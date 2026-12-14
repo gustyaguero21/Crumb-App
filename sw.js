@@ -1,13 +1,13 @@
 // Service worker de Crumb: permite instalar la app y abrirla aunque la
 // conexión esté floja. Siempre intenta primero la versión nueva (red) y
 // usa la copia guardada solo si no hay internet.
-const CACHE = 'crumb-v33';
+const CACHE = 'crumb-v35';
 
 self.addEventListener('install', (e) => {
   // Lo mínimo para que, sin internet, Crumb abra y muestre "Sin conexión" en vez del dinosaurio.
   // Se guarda de a un archivo: si uno falla, los demás igual quedan.
   const BASE = ['./', 'index.html', 'css/estilos.css', 'config.js', 'manifest.webmanifest',
-    'js/tema.js', 'js/app.js', 'js/sb.js', 'js/ui.js', 'js/integridad.js', 'js/notificaciones.js', 'js/instalar.js',
+    'js/tema.js', 'js/inicio-ios.js', 'js/app.js', 'js/sb.js', 'js/ui.js', 'js/integridad.js', 'js/notificaciones.js', 'js/instalar.js',
     'js/vistas/ingreso.js', 'vendor/supabase.js', 'assets/logo-crumb-128.png', 'assets/escudo-san-nicolas.png',
     'assets/iconos/icono-192.png', 'assets/iconos/favicon.png'];
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(BASE.map((u) => c.add(new Request(u, { cache: 'no-cache' }))))));
