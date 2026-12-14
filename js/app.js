@@ -1,6 +1,6 @@
 // Arranque de Crumb: sesión, barra superior y rutas.
 import { sb, configurado, configCargado, config, estado, ok, esSuperadmin, esAlumno } from './sb.js';
-import { h, vaciar, icono, avisarError, nombreDe, botonTema } from './ui.js';
+import { h, vaciar, icono, avisarError, nombreDe, botonTema, logoCrumb, claseLogo, FIESTA } from './ui.js';
 import { activarIntegridad, fijarContexto } from './integridad.js';
 import { iniciarNotificaciones, detenerNotificaciones, crearCampana } from './notificaciones.js';
 
@@ -46,7 +46,7 @@ function barraSuperior() {
   const rolTexto = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' }[p.rol];
   return h('header', { class: 'top' },
     h('a', { class: 'marca', href: '#/' },
-      h('img', { src: 'assets/logo-crumb-128.png', alt: '' }),
+      h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }),
       h('span', null, 'CRUMB', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
     h('nav', { 'aria-label': 'Principal' },
       enlace('/', 'Mis clases', !ruta.startsWith('/admin')),
@@ -85,7 +85,7 @@ let sinConexion = false;
 const esErrorDeRed = (e) => !navigator.onLine || /failed to fetch|networkerror|network request failed|load failed|fetch/i.test(String(e?.message || e));
 function pantallaSinConexion() {
   return h('div', { class: 'fondo-ingreso' }, h('div', { class: 'caja-ingreso', style: { textAlign: 'center' } },
-    h('div', { class: 'logos' }, h('img', { src: 'assets/logo-crumb-128.png', alt: 'Crumb' })),
+    h('div', { class: 'logos' }, h('img', { src: logoCrumb(), alt: 'Crumb', class: claseLogo || null })),
     h('div', { class: 'sin-conexion-icono', 'aria-hidden': 'true' }, icono('wifi_off')),
     h('h1', null, 'Sin conexión'),
     h('p', { class: 'muted', style: { margin: '10px 0 16px' } }, 'No pudimos conectarnos a internet. Revisá el wifi o los datos móviles y probá de nuevo.'),
@@ -160,7 +160,7 @@ async function mostrarRuta() {
 
 function pantallaMensaje(titulo, texto) {
   return h('div', { class: 'fondo-ingreso' }, botonTema('tema-flot'), h('div', { class: 'caja-ingreso' },
-    h('div', { class: 'logos' }, h('img', { src: 'assets/logo-crumb-128.png', alt: 'Crumb' })),
+    h('div', { class: 'logos' }, h('img', { src: logoCrumb(), alt: 'Crumb', class: claseLogo || null })),
     h('h1', null, titulo), h('p', { class: 'muted', style: { textAlign: 'center', margin: '10px 0 16px' } }, texto),
     h('button', { class: 'pri', style: { width: '100%' }, onclick: salir }, 'Salir')));
 }
@@ -273,6 +273,16 @@ async function refrescarSilencioso() {
   }
 }
 setInterval(refrescarSilencioso, 1000 * Math.max(3, Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 5));
+
+// Logo festivo también en la pantalla de carga
+{
+  const spl = document.querySelector('.splash-logo img');
+  if (spl && FIESTA) {
+    spl.src = logoCrumb();
+    spl.parentElement.classList.add('festivo');
+    spl.closest('.splash')?.querySelector('.splash-nombre')?.insertAdjacentElement('afterend', h('p', { class: 'splash-fiesta' }, FIESTA.nombre));
+  }
+}
 
 // El aviso de instalación se carga aparte: si falla, la app igual arranca
 import('./instalar.js').then((m) => m.iniciarAvisoInstalar()).catch((e) => console.warn('Aviso de instalación:', e));

@@ -1,6 +1,6 @@
 // Pantallas sin sesión: ingresar, crear cuenta, recuperar contraseña.
 import { sb, ok, traducir, config } from '../sb.js';
-import { h, vaciar, campo, toast, botonTema } from '../ui.js';
+import { h, vaciar, campo, toast, botonTema, logoCrumb, claseLogo, FIESTA } from '../ui.js';
 
 function urlVuelta() {
   return location.origin + location.pathname;
@@ -9,8 +9,7 @@ function urlVuelta() {
 function caja(...contenido) {
   return h('div', { class: 'fondo-ingreso' }, botonTema('tema-flot'), h('div', { class: 'caja-ingreso' },
     h('div', { class: 'logos' },
-      h('img', { src: 'assets/logo-crumb.png', alt: 'Crumb' }),
-      h('img', { class: 'escudo', src: 'assets/escudo-san-nicolas.png', alt: 'Escudo del colegio' })),
+      h('span', { class: 'logo-tile' + (claseLogo ? ' festivo' : '') }, h('img', { src: logoCrumb(true), alt: 'Crumb' }))),
     h('h1', null, 'Crumb'),
     h('p', { class: 'sub' }, config.COLEGIO || 'Colegio San Nicolás'),
     ...contenido));

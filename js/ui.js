@@ -323,3 +323,24 @@ export function hace(iso) {
   if (seg < 86400) return `hace ${Math.floor(seg / 3600)} h`;
   return fecha(iso, true);
 }
+
+// ---------------------------------------------------------------- Logo de fechas especiales
+// Navidad: 8 al 30/12 · Año nuevo: 31/12 al 2/1 · Días patrios de Argentina: el día exacto.
+// Para probar otra fecha: agregá ?fiesta=navidad | anio | patria a la dirección.
+const PATRIAS = {
+  '03-02': 'Fundación de Mendoza', '04-02': 'Día de Malvinas', '05-25': 'Revolución de Mayo', '06-20': 'Día de la Bandera',
+  '07-09': 'Día de la Independencia', '08-17': 'Homenaje al General San Martín', '11-20': 'Día de la Soberanía Nacional',
+};
+export function fiestaDeHoy(fecha = new Date()) {
+  const forzada = new URLSearchParams(location.search).get('fiesta');
+  if (['navidad', 'anio', 'patria'].includes(forzada)) return { tipo: forzada, nombre: { navidad: '¡Feliz Navidad!', anio: '¡Feliz año nuevo!', patria: 'Día patrio' }[forzada] };
+  const md = String(fecha.getMonth() + 1).padStart(2, '0') + '-' + String(fecha.getDate()).padStart(2, '0');
+  if (md >= '12-08' && md <= '12-30') return { tipo: 'navidad', nombre: '¡Feliz Navidad!' };
+  if (md === '12-31' || md <= '01-02') return { tipo: 'anio', nombre: '¡Feliz año nuevo!' };
+  if (PATRIAS[md]) return { tipo: 'patria', nombre: PATRIAS[md] };
+  return null;
+}
+export const FIESTA = fiestaDeHoy();
+/** Logo de Crumb del día: el normal o el festivo (gorrito, champán o banderas). */
+export const logoCrumb = (grande = false) => (FIESTA ? `assets/fiestas/logo-${FIESTA.tipo}.jpg` : grande ? 'assets/logo-crumb.png' : 'assets/logo-crumb-128.png');
+export const claseLogo = FIESTA ? 'logo-festivo' : '';

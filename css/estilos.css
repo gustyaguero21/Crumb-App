@@ -832,3 +832,19 @@ html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }
   .top { position: sticky; top: 0; }
 }
 .herramientas-wrap, .visor-barra { top: var(--alto-top, 63px); }
+
+/* Logo festivo (Navidad, Año nuevo, días patrios): imagen cuadrada con fondo propio */
+.top .marca img.logo-festivo { padding: 0; object-fit: cover; background: #0b1530; }
+.caja-ingreso .logos img.logo-festivo { height: 104px; width: 104px; border-radius: 24px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.panel-crumb img.logo-festivo, .chat-crumb img.logo-festivo { border-radius: 8px; }
+.splash-logo.festivo { padding: 0; overflow: hidden; }
+.splash-logo.festivo img { width: 100%; height: 100%; object-fit: cover; }
+.splash-fiesta { margin: -8px 0 0; font-weight: 700; color: #9be89a; font-size: 1rem; }
+@media (max-width: 480px) { .caja-ingreso .logos img.logo-festivo { height: 88px; width: 88px; } }
+
+/* Login: solo el logo de Crumb, en una tarjeta blanca (modo claro) u oscura (modo oscuro) */
+.caja-ingreso .logo-tile { width: 116px; height: 116px; border-radius: 28px; background: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 8px 24px rgba(0, 40, 120, .18), 0 0 0 1px rgba(0, 40, 120, .06); overflow: hidden; }
+.caja-ingreso .logo-tile img { height: 96px; width: auto; object-fit: contain; }
+.caja-ingreso .logo-tile.festivo img { width: 100%; height: 100%; object-fit: cover; }
+html.osc .caja-ingreso .logo-tile { background: #0b1220; box-shadow: 0 8px 24px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .08); }
+@media (max-width: 480px) { .caja-ingreso .logo-tile { width: 100px; height: 100px; border-radius: 24px; } .caja-ingreso .logo-tile img { height: 82px; } }

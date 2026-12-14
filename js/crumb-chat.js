@@ -1,6 +1,6 @@
 // Panel de chat con Crumb IA (lo usan la página de la clase y el editor).
 import { sb, ok, funcion, estado } from './sb.js';
-import { h, vaciar, icono, markdownSeguro } from './ui.js';
+import { h, vaciar, icono, markdownSeguro, logoCrumb, claseLogo } from './ui.js';
 
 const SUGERENCIAS = [
   ['No entiendo la consigna', 'No entiendo bien la consigna. ¿Me ayudás a entenderla?'],
@@ -22,7 +22,7 @@ export function crearPanelCrumb({ claseId, trabajoId = null, lateral = false, so
 
   const panel = h('section', { class: 'panel-crumb ' + (lateral ? 'lateral' : 'pagina-completa'), 'aria-label': 'Crumb IA' },
     h('div', { class: 'cabeza' },
-      h('img', { src: 'assets/logo-crumb-128.png', alt: '' }),
+      h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }),
       h('div', null, h('b', null, 'Crumb IA'), restantes),
       cerrarBtn),
     mensajes,
@@ -32,7 +32,7 @@ export function crearPanelCrumb({ claseId, trabajoId = null, lateral = false, so
 
   const flotante = lateral && !soloLectura
     ? h('button', { class: 'pri boton-crumb-flotante', onclick: () => { panel.classList.add('abierto'); setTimeout(() => texto.focus(), 250); } },
-      h('img', { src: 'assets/logo-crumb-128.png', alt: '' }), 'Crumb')
+      h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }), 'Crumb')
     : null;
 
   function burbuja(autor, contenido, fuentes) {
