@@ -242,7 +242,7 @@ async function material(cont, { clase, soyDocente }) {
 
   async function abrir(m) {
     if (m.tipo === 'link') { window.open(m.url, '_blank', 'noopener'); return; }
-    window.open(`#/material/${m.id}`, '_blank');
+    location.hash = `#/material/${m.id}`;
   }
 
   async function procesar(m, archivo) {

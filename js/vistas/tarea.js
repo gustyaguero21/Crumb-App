@@ -109,7 +109,7 @@ async function materialDeTarea(cont, tarea, soyDocente) {
   const ESTADOS = { pendiente: ['ambar', 'Crumb: pendiente'], procesando: ['azul', 'Crumb: leyendo…'], listo: ['verde', 'Crumb lo usa'], error: ['rojo', 'Crumb: error'], no_aplica: ['', 'Crumb no lo lee'] };
   const abrir = async (m) => {
     if (m.tipo === 'link') { window.open(m.url, '_blank', 'noopener'); return; }
-    window.open(`#/material/${m.id}`, '_blank');
+    location.hash = `#/material/${m.id}`;
   };
   vaciar(cont, h('div', { class: 'material-tarea' },
     h('h3', null, icono('archivo'), 'Material de la tarea'),

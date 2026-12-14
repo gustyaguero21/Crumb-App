@@ -28,7 +28,7 @@ export async function render(main, [materialId]) {
   const zona = h('div', { class: 'visor-zona' });
   vaciar(main,
     h('div', { class: 'visor-barra' },
-      h('a', { class: 'btn', href: `#/clase/${m.clase_id}/material` }, icono('atras'), 'Volver'),
+      h('button', { type: 'button', onclick: () => (history.length > 1 ? history.back() : (location.hash = `#/clase/${m.clase_id}/material`)) }, icono('atras'), 'Volver'),
       h('div', { class: 'visor-titulo' }, h('b', null, m.titulo), h('small', { class: 'muted' }, m.clase?.nombre || '')),
       h('button', { onclick: descargar }, icono('bajar'), 'Descargar')),
     zona);
