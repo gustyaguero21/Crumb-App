@@ -7,12 +7,12 @@ function urlVuelta() {
 }
 
 function caja(...contenido) {
-  return h('div', { class: 'fondo-ingreso' }, botonTema('tema-flot'), h('div', { class: 'caja-ingreso' },
-    h('div', { class: 'logos' },
-      h('span', { class: 'logo-tile' + (claseLogo ? ' festivo' : '') }, h('img', { src: logoCrumb(true), alt: 'Crumb' }))),
-    h('h1', null, 'Crumb'),
-    h('p', { class: 'sub' }, config.COLEGIO || 'Colegio San Nicolás'),
-    ...contenido));
+  return h('div', { class: 'fondo-ingreso nuevo' }, botonTema('tema-flot'),
+    h('div', { class: 'heroe-ingreso' },
+      h('span', { class: 'logo-tile' + (claseLogo ? ' festivo' : '') }, h('img', { src: logoCrumb(true), alt: '' })),
+      h('span', { class: 'marca-grande' }, 'crumb'),
+      h('span', { class: 'lema' }, `El aula del ${config.COLEGIO || 'Colegio San Nicolás'}`)),
+    h('div', { class: 'caja-ingreso' }, h('h1', { class: 'sr' }, 'Crumb'), ...contenido));
 }
 
 export function mostrarIngreso(app, { error } = {}) {

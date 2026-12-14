@@ -28,6 +28,7 @@ const RUTAS = [
   [/^\/trabajo\/([\w-]+)$/, () => import('./vistas/trabajo.js')],
   [/^\/admin(?:\/(\w+))?$/, () => import('./vistas/admin.js')],
   [/^\/material\/([\w-]+)$/, () => import('./vistas/material.js')],
+  [/^\/corregir$/, () => import('./vistas/corregir.js')],
 ];
 
 export function ir(ruta) {
@@ -40,6 +41,55 @@ function rutaActual() {
   return r.startsWith('/') || r === '' ? r : '/';
 }
 
+// Menú lateral (PC): marca, accesos y la lista de clases
+let clasesMenu = null;
+let clasesMenuDe = null;
+let porCorregir = 0;
+async function cargarClasesMenu() {
+  try {
+    if (!esAlumno()) {
+      const { count } = await sb.from('crumb_trabajos').select('id', { count: 'exact', head: true }).eq('estado', 'entregado');
+      porCorregir = count || 0;
+    }
+    const filas = ok(await sb.from('crumb_miembros').select('clase:crumb_clases(id, nombre, curso, color, archivada)').eq('usuario_id', estado.perfil.id));
+    clasesMenu = filas.map((f) => f.clase).filter((c) => c && !c.archivada).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  } catch { clasesMenu = []; }
+}
+function menuLateral() {
+  const p = estado.perfil;
+  const ruta = rutaActual();
+  const rolTexto = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' }[p.rol];
+  const lista = h('div', { class: 'lat-clases' });
+  const insignia = h('span', { class: 'lat-insignia oculto' });
+  const pintar = () => {
+    vaciar(lista, (clasesMenu || []).map((c) => h('a', {
+      href: `#/clase/${c.id}`, class: ruta.startsWith(`/clase/${c.id}`) ? 'act' : null,
+    }, h('span', { class: 'lat-punto', style: { background: c.color || '#1D4ED8' } }), h('span', { class: 'lat-nombre' }, `${c.nombre}${c.curso ? ' ' + c.curso : ''}`))));
+    if (porCorregir) { insignia.textContent = porCorregir > 99 ? '99+' : String(porCorregir); insignia.classList.remove('oculto'); }
+  };
+  if (clasesMenu) pintar(); else cargarClasesMenu().then(pintar);
+  const enlace = (href, ic, texto, activo, extra) => h('a', { href: '#' + href, class: 'lat-link' + (activo ? ' act' : '') }, icono(ic), texto, extra || null);
+  const planillas = config.PLANILLAS_URL && !esAlumno()
+    ? h('a', { class: 'lat-link', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Planillas')
+    : null;
+  return h('aside', { class: 'lateral', 'aria-label': 'Menú' },
+    h('div', { class: 'lat-cabeza' },
+      h('a', { class: 'lat-marca', href: '#/' }, h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }), h('span', null, 'crumb')),
+      crearCampana()),
+    h('nav', { class: 'lat-nav' },
+      enlace('/', 'casa', 'Inicio', ruta === '/' || ruta === ''),
+      !esAlumno() ? enlace('/corregir', 'check', 'Para corregir', ruta === '/corregir', insignia) : null,
+      planillas,
+      esSuperadmin() ? enlace('/admin', 'ajustes', 'Administración', ruta.startsWith('/admin')) : null),
+    h('div', { class: 'lat-titulo' }, esAlumno() ? 'Mis materias' : 'Mis clases'),
+    lista,
+    h('div', { class: 'lat-yo' },
+      h('span', { class: 'lat-ini' }, nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
+      h('div', { class: 'lat-yo-txt' }, h('b', null, nombreDe(p)), h('small', null, rolTexto)),
+      botonTema('lat-tema'),
+      h('button', { class: 'lat-salir', onclick: salir, title: 'Cerrar sesión', 'aria-label': 'Salir' }, icono('salir'))));
+}
+
 function barraSuperior() {
   const p = estado.perfil;
   const ruta = rutaActual();
@@ -48,7 +98,7 @@ function barraSuperior() {
   return h('header', { class: 'top' },
     h('a', { class: 'marca', href: '#/' },
       h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }),
-      h('span', null, 'CRUMB', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
+      h('span', null, 'crumb', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
     h('nav', { 'aria-label': 'Principal' },
       enlace('/', 'Mis clases', !ruta.startsWith('/admin')),
       esSuperadmin() ? enlace('/admin', 'Administración', ruta.startsWith('/admin')) : null),
@@ -65,6 +115,7 @@ function barraSuperior() {
 }
 
 async function salir() {
+  clasesMenu = null;
   // Cierra la sesión en este equipo aunque no haya internet
   olvidarMarca();
   try { await sb.auth.signOut({ scope: 'local' }); } catch { /* sin conexión: igual se limpia abajo */ }
@@ -159,9 +210,12 @@ async function mostrarRuta() {
   const encontrada = RUTAS.find(([re]) => re.test(ruta));
   if (!encontrada) { location.hash = '#/'; return; }
   const params = ruta.match(encontrada[0]).slice(1);
+  if (ruta === '/' || ruta === '' || ruta === '/corregir' || estado.perfil.id !== clasesMenuDe) { clasesMenu = null; clasesMenuDe = estado.perfil.id; }
   const main = h('main', { class: 'pagina' });
   const barra = barraSuperior();
-  vaciar(app, barra, main);
+  // En PC, menú lateral (salvo en el editor y el visor, que usan todo el ancho)
+  if (/^\/(trabajo|material)\//.test(ruta)) vaciar(app, barra, main);
+  else vaciar(app, h('div', { class: 'marco' }, menuLateral(), h('div', { class: 'marco-der' }, barra, main)));
   // Alto real de la barra de arriba: lo usan las barras de herramientas que quedan pegadas debajo
   medirBarra(barra);
   try {

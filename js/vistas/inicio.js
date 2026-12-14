@@ -15,8 +15,12 @@ export async function render(main) {
       h('div', { class: 'titulos' },
         h('span', { class: 'fecha-hoy' }, new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })),
         h('h1', null, `${saludo()}, ${estado.perfil.nombre}`),
-        h('p', null, esAlumno() ? 'Estas son tus clases.' : 'Tus clases y lo que tus alumnos tienen para hacer.')),
+),
       h('div', { class: 'acciones' },
+        h('label', { class: 'buscador' }, icono('buscar'), h('input', { type: 'search', placeholder: esAlumno() ? 'Buscar materias' : 'Buscar clases', 'aria-label': 'Buscar clases', oninput: (e) => {
+          const q = e.target.value.trim().toLowerCase();
+          main.querySelectorAll('.clase-card[data-buscar]').forEach((c) => { c.style.display = !q || c.dataset.buscar.includes(q) ? '' : 'none'; });
+        } })),
         esDocente() && !esSuperadmin() ? h('button', { class: 'pri', onclick: nuevaClase }, icono('mas'), 'Nueva clase') : null,
         esAlumno() ? h('button', { class: 'pri', onclick: unirse }, icono('mas'), 'Unirme a una clase') : null)),
     lista);
@@ -47,12 +51,15 @@ export async function render(main) {
     }
     vaciar(lista,
       resumen(activas),
-      h('h2', { class: 'titulo-seccion' }, 'Mis clases'),
-      h('div', { class: 'grilla grilla-clases' }, activas.map(tarjeta)),
+      h('div', { class: 'inicio-cols' },
+        h('section', { class: 'inicio-clases' },
+          h('h2', { class: 'titulo-seccion' }, esAlumno() ? 'Mis materias' : 'Mis clases'),
+          h('div', { class: 'grilla-nueva' }, activas.map(tarjeta))),
+        paraHoy(activas)),
       archivadas.length ? h('div', { style: { marginTop: '20px' } },
         h('button', { class: 'link', onclick: () => { verArchivadas.valor = !verArchivadas.valor; cargar(); } },
           verArchivadas.valor ? 'Ocultar clases archivadas' : `Ver clases archivadas (${archivadas.length})`),
-        verArchivadas.valor ? h('div', { class: 'grilla grilla-clases', style: { marginTop: '12px', opacity: '.75' } }, archivadas.map(tarjeta)) : null) : null);
+        verArchivadas.valor ? h('div', { class: 'grilla-nueva', style: { marginTop: '12px', opacity: '.75' } }, archivadas.map(tarjeta)) : null) : null);
   }
 
   function resumen(clases) {
@@ -82,7 +89,19 @@ export async function render(main) {
       dato('Entregas para revisar', revisar, revisar ? 'Te están esperando' : 'Todo revisado', false, revisar > 0),
       dato('Tareas activas', activas.length, vencen ? `${vencen} vence${vencen === 1 ? '' : 'n'} esta semana` : `en ${clases.length} clase${clases.length === 1 ? '' : 's'}`, false, vencen > 0),
       dato('Alumnos', alumnos, `en ${docente.length} clase${docente.length === 1 ? '' : 's'}`),
-      dato('Crumb IA', 'Activa', 'Da pistas, no respuestas', true));
+      preguntasIA(docente));
+  }
+
+  function preguntasIA(clases) {
+    const valor = h('b', null, '…');
+    const nota = h('span', { class: 'dato-nota' }, 'Da pistas, no respuestas');
+    const caja = h('div', { class: 'dato oscuro' }, h('span', { class: 'dato-titulo' }, 'Preguntas a Crumb IA'), valor, nota);
+    const ids = clases.map((c) => c.id);
+    if (!ids.length) { valor.textContent = '0'; return caja; }
+    const desde = new Date(Date.now() - 30 * 864e5).toISOString();
+    sb.from('crumb_chat').select('id', { count: 'exact', head: true }).eq('autor', 'alumno').in('clase_id', ids).gte('creado_at', desde)
+      .then(({ count, error }) => { valor.textContent = error ? '—' : String(count || 0); if (!error) nota.textContent = 'de tus alumnos, últimos 30 días'; });
+    return caja;
   }
 
   function tarjeta(c) {
@@ -91,49 +110,61 @@ export async function render(main) {
     const alumnos = (c.miembros || []).filter((m) => m.rol === 'alumno').length;
     const tareas = c.tareas || [];
     const trabajos = c.trabajos || [];
-    let pendiente;
-    let proximas;
+    const porVencer = (lista) => lista.filter((t) => t.vence_at && new Date(t.vence_at) > ahora).sort((x, y) => new Date(x.vence_at) - new Date(y.vence_at))[0]
+      || lista.filter((t) => !t.vence_at).slice(-1)[0];
+    let tarea, hechos, total, texto;
     if (soyDocente) {
-      const n = trabajos.filter((t) => t.estado === 'entregado').length;
-      pendiente = n ? h('span', { class: 'badge ambar' }, `${n} para revisar`) : h('span', { class: 'badge verde' }, icono('check'), 'Todo revisado');
-      proximas = tareas;
+      tarea = porVencer(tareas);
+      total = alumnos;
+      hechos = tarea ? Math.min(total, trabajos.filter((t) => t.tarea_id === tarea.id && t.estado !== 'borrador').length) : 0;
+      texto = tarea ? `${hechos} de ${total} entregaron` : 'Sin tareas activas';
     } else {
-      const hechas = new Set(trabajos.filter((t) => t.estado !== 'borrador').map((t) => t.tarea_id));
-      const faltan = tareas.filter((t) => !hechas.has(t.id));
-      pendiente = faltan.length ? h('span', { class: 'badge ambar' }, `${faltan.length} pendiente${faltan.length === 1 ? '' : 's'}`)
-        : h('span', { class: 'badge verde' }, icono('check'), 'Al día');
-      proximas = faltan;
+      const listas = new Set(trabajos.filter((t) => t.estado !== 'borrador').map((t) => t.tarea_id));
+      tarea = porVencer(tareas.filter((t) => !listas.has(t.id)));
+      total = tareas.length;
+      hechos = tareas.filter((t) => listas.has(t.id)).length;
+      texto = total ? `${hechos} de ${total} tareas entregadas` : 'Todavía no hay tareas';
     }
-    const proxima = proximas.filter((t) => t.vence_at && new Date(t.vence_at) > ahora)
-      .sort((a, b) => new Date(a.vence_at) - new Date(b.vence_at))[0];
-    const ir = (pestana) => `#/clase/${c.id}/${pestana}`;
-
-    return h('article', { class: 'clase-card' },
+    const pct = total ? Math.round((hechos / total) * 100) : 0;
+    const cuando = tarea ? (tarea.vence_at ? `vence ${cuandoVence(tarea.vence_at)}` : 'sin vencimiento') : '';
+    return h('article', { class: 'clase-card nueva' + (c.archivada ? ' archivada' : ''), 'data-buscar': `${c.nombre} ${c.curso || ''} ${nombreDe(c.docente) || ''}`.toLowerCase() },
       h('a', { class: 'cubrir', href: `#/clase/${c.id}`, 'aria-label': `Abrir ${c.nombre}` }),
       h('div', { class: 'banda', style: { background: c.color } },
-        h('span', { class: 'banda-icono' }, icono(iconoMateria(c.nombre))),
-        h('div', { class: 'banda-texto' },
-          h('b', null, c.nombre),
-          h('span', null, c.curso || '\u00a0'))),
+        h('b', null, c.nombre),
+        h('span', null, [c.curso, soyDocente ? `${alumnos} alumno${alumnos === 1 ? '' : 's'}` : `Prof. ${nombreDe(c.docente)}`].filter(Boolean).join(' · '))),
       h('div', { class: 'cuerpo' },
-        h('div', { class: 'docente-fila' },
-          c.docente ? avatar(c.docente) : null,
-          h('span', null, soyDocente ? 'Sos docente de esta clase' : `Prof. ${nombreDe(c.docente)}`),
-          c.archivada ? h('span', { class: 'badge' }, 'Archivada') : null),
-        h('div', { class: 'datos-clase' },
-          h('span', null, icono('usuarios'), `${alumnos} alumno${alumnos === 1 ? '' : 's'}`),
-          h('span', null, icono('tarea'), `${tareas.length} tarea${tareas.length === 1 ? '' : 's'}`),
-          pendiente),
-        h('div', { class: 'proxima' + (proxima ? '' : ' vacia') },
-          icono('calendario'),
-          proxima ? h('span', null, h('small', null, 'Próxima entrega'), h('b', null, proxima.titulo), ` · ${fecha(proxima.vence_at, true)}`)
-            : h('span', null, 'Sin entregas próximas'))),
-      h('nav', { class: 'pie', 'aria-label': `Accesos de ${c.nombre}` },
-        h('a', { href: ir('muro') }, icono('chat'), 'Muro'),
-        h('a', { href: ir('tareas') }, icono('tarea'), 'Tareas'),
-        h('a', { href: ir('material') }, icono('archivo'), 'Material'),
-        h('a', { href: ir('crumb') }, icono('chispa'), 'Crumb IA')));
+        h('span', { class: 'prox' }, tarea ? `${tarea.titulo} · ${cuando}` : (soyDocente ? 'No hay tareas por entregar' : '¡Estás al día!')),
+        h('div', { class: 'barra-prog', style: { background: claro(c.color) } }, h('div', { style: { width: pct + '%', background: c.color } })),
+        h('span', { class: 'muted' }, texto, c.archivada ? ' · Archivada' : '')));
   }
+
+  function paraHoy(clases) {
+    const ahora = new Date();
+    const items = [];
+    for (const c of clases) {
+      const docente = c.miRol === 'docente';
+      if (docente) {
+        const porTarea = {};
+        for (const t of c.trabajos || []) if (t.estado === 'entregado') porTarea[t.tarea_id] = (porTarea[t.tarea_id] || 0) + 1;
+        for (const t of c.tareas || []) if (porTarea[t.id]) items.push({ n: porTarea[t.id], tono: 'ambar', titulo: `Corregir · ${t.titulo}`, sub: `${c.nombre} ${c.curso || ''}`, href: `#/tarea/${t.id}`, orden: 0 });
+      } else if (c.miRol === 'alumno') {
+        const listas = new Set((c.trabajos || []).filter((t) => t.estado !== 'borrador').map((t) => t.tarea_id));
+        for (const t of c.tareas || []) {
+          if (listas.has(t.id) || !t.vence_at) continue;
+          const d = new Date(t.vence_at);
+          if (d > ahora && d - ahora < 7 * 864e5) items.push({ n: d.getDate(), tono: 'azul', titulo: t.titulo, sub: `${c.nombre} · vence ${cuandoVence(t.vence_at)}`, href: `#/tarea/${t.id}`, orden: +d });
+        }
+      }
+    }
+    items.sort((x, y) => x.orden - y.orden);
+    return h('aside', { class: 'para-hoy' },
+      h('h2', { class: 'titulo-seccion' }, 'Para hoy'),
+      h('div', { class: 'card lista-hoy' }, items.length ? items.slice(0, 6).map((i) => h('a', { href: i.href, class: 'item-hoy' },
+        h('span', { class: 'num ' + i.tono }, String(i.n)),
+        h('span', { class: 'txt' }, h('b', null, i.titulo), h('small', null, i.sub))))
+        : h('p', { class: 'muted', style: { padding: '14px 0' } }, esAlumno() ? 'No tenés entregas esta semana.' : 'No hay nada para corregir. ¡Todo al día!')));
+  }
+
 
   async function nuevaClase() {
     const id = await formularioModal('Nueva clase', (f) => {
@@ -188,4 +219,19 @@ function oscurecer(hex, cuanto) {
 function saludo() {
   const h = new Date().getHours();
   return h < 13 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
+}
+
+function cuandoVence(iso) {
+  const d = new Date(iso), hoy = new Date();
+  const dias = Math.round((new Date(d.toDateString()) - new Date(hoy.toDateString())) / 864e5);
+  if (dias <= 0) return 'hoy';
+  if (dias === 1) return 'mañana';
+  if (dias < 7) return 'el ' + d.toLocaleDateString('es-AR', { weekday: 'long' });
+  return 'el ' + d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
+}
+function claro(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#EEF2FF';
+  const n = parseInt(m[1], 16), mix = (v) => Math.round(v + (255 - v) * 0.86);
+  return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
 }

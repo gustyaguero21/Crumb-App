@@ -1,3 +1,4 @@
+import { crearPanelCrumb } from '../crumb-chat.js';
 // Una tarea: consigna + (alumno) su trabajo / (docente) las entregas.
 import { sb, ok, rpc, estado, esSuperadmin, esDirectivo } from '../sb.js';
 import { h, vaciar, icono, confirmar, cargando, vacio, toast, avisarError, fecha, nombreDe, avatar } from '../ui.js';
@@ -18,21 +19,24 @@ export async function render(main, [tareaId]) {
   const vencida = tarea.vence_at && new Date(tarea.vence_at) < new Date();
   const zona = h('div');
   const zonaMaterial = h('div');
+  const chips = [tarea.tipo === 'presentacion' ? 'Presentación' : 'Documento',
+    tarea.modo === 'grupal' ? `En grupo (hasta ${tarea.max_integrantes})` : 'Individual',
+    tarea.vence_at ? `Entrega: ${fecha(tarea.vence_at, true)}` : 'Sin fecha de entrega'];
   vaciar(main,
-    h('div', { class: 'migas' }, h('a', { href: '#/' }, 'Mis clases'), '›', h('a', { href: `#/clase/${clase.id}` }, clase.nombre), '›', h('span', null, tarea.titulo)),
-    h('div', { class: 'card', style: { borderTop: `5px solid ${clase.color}` } },
-      h('div', { class: 'encabezado' },
-        h('div', { class: 'titulos' },
-          h('h1', null, tarea.titulo),
-          h('p', null, [tarea.tipo === 'presentacion' ? 'Presentación' : 'Documento',
-            tarea.modo === 'grupal' ? `En grupo (hasta ${tarea.max_integrantes})` : 'Individual',
-            tarea.vence_at ? `Entrega: ${fecha(tarea.vence_at, true)}` : 'Sin fecha de entrega'].join(' · '))),
-        soyDocente ? h('div', { class: 'acciones' },
-          h('button', { onclick: async () => { if (await editarTarea(clase, tarea)) render(main, [tareaId]); } }, icono('editar'), 'Editar'),
-          h('button', { class: 'peligro', onclick: async () => {
-            if (!await confirmar('Se borra la tarea y todos los trabajos de los alumnos. No se puede deshacer.', { peligro: true, boton: 'Borrar tarea' })) return;
-            try { ok(await sb.from('crumb_tareas').delete().eq('id', tarea.id)); toast('Tarea borrada'); location.hash = `#/clase/${clase.id}`; } catch (e) { avisarError(e); }
-          } }, icono('papelera'))) : null),
+    h('div', { class: 'tarea-cabeza', style: { background: clase.color || '#1D4ED8' } },
+      h('div', { class: 'tc-fila' },
+        h('a', { class: 'tc-volver', href: `#/clase/${clase.id}`, 'aria-label': 'Volver a la clase' }, icono('atras')),
+        h('span', { class: 'tc-clase' }, [clase.nombre, clase.curso].filter(Boolean).join(' · ')),
+        tarea.vence_at ? h('span', { class: 'tc-vence' + (vencida ? ' vencida' : '') }, vencida ? 'Vencida' : `Vence ${venceTexto(tarea.vence_at)}`) : null),
+      h('h1', null, tarea.titulo),
+      h('div', { class: 'tc-chips' }, chips.map((c) => h('span', null, c))),
+      soyDocente ? h('div', { class: 'tc-acciones' },
+        h('button', { onclick: async () => { if (await editarTarea(clase, tarea)) render(main, [tareaId]); } }, icono('editar'), 'Editar'),
+        h('button', { 'aria-label': 'Borrar tarea', title: 'Borrar tarea', onclick: async () => {
+          if (!await confirmar('Se borra la tarea y todos los trabajos de los alumnos. No se puede deshacer.', { peligro: true, boton: 'Borrar tarea' })) return;
+          try { ok(await sb.from('crumb_tareas').delete().eq('id', tarea.id)); toast('Tarea borrada'); location.hash = `#/clase/${clase.id}`; } catch (e) { avisarError(e); }
+        } }, icono('papelera'))) : null),
+    h('div', { class: 'card tarea-consigna' },
       tarea.consigna ? h('p', { class: 'consigna' }, tarea.consigna) : h('p', { class: 'muted' }, 'Sin consigna escrita.'),
       vencida && !soyDocente && !soloLectura ? h('p', { class: 'aviso', style: { marginTop: '12px' } }, 'La fecha de entrega ya pasó. Igual podés entregar: tu profe ve la fecha.') : null,
       zonaMaterial),
@@ -51,15 +55,17 @@ async function vistaAlumno(zona, tarea) {
     btn.disabled = true;
     try { location.hash = `#/trabajo/${await rpc('crumb_iniciar_trabajo', { p_tarea: tarea.id })}`; } catch (err) { avisarError(err); btn.disabled = false; }
   };
-  vaciar(zona, h('div', { class: 'card franja' },
-    h('h2', { style: { marginBottom: '8px' } }, 'Tu trabajo'),
-    !t ? h('p', { class: 'muted', style: { marginBottom: '12px' } }, tarea.modo === 'grupal'
-      ? 'Cuando lo empieces, vas a poder sumar a tus compañeros de grupo desde el botón "Grupo".'
-      : 'Todavía no lo empezaste.')
-      : h('p', { style: { marginBottom: '12px' } }, { borrador: 'En progreso: todavía no lo entregaste.', entregado: 'Entregado. Tu profe lo va a revisar.', devuelto: 'Tu profe te lo devolvió.' }[t.estado]),
+  const estadoTxt = !t ? (tarea.modo === 'grupal' ? 'Cuando lo empieces, vas a poder sumar a tus compañeros desde el botón "Grupo".' : 'Todavía no lo empezaste.')
+    : { borrador: 'En progreso: todavía no lo entregaste.', entregado: 'Entregado. Tu profe lo va a revisar.', devuelto: 'Tu profe te lo devolvió.' }[t.estado];
+  const { panel } = crearPanelCrumb({ claseId: tarea.clase_id, trabajoId: t?.id || null });
+  panel.classList.add('en-tarea');
+  vaciar(zona,
     t?.estado === 'devuelto' && (t.devolucion || t.nota) ? h('div', { class: 'info', style: { marginBottom: '12px' } },
       t.nota ? h('b', null, `Nota: ${t.nota}. `) : null, t.devolucion || '') : null,
-    h('button', { class: 'pri', onclick: abrir }, icono(tarea.tipo === 'presentacion' ? 'presentacion' : 'documento'), t ? 'Abrir mi trabajo' : 'Empezar')));
+    panel,
+    h('div', { class: 'tarea-botones' },
+      h('p', { class: 'muted' }, estadoTxt),
+      h('button', { class: 'pri grande', onclick: abrir }, icono(tarea.tipo === 'presentacion' ? 'presentacion' : 'documento'), t ? 'Abrir mi trabajo' : 'Empezar mi trabajo')));
 }
 
 async function vistaDocente(zona, tarea) {
@@ -128,4 +134,13 @@ async function materialDeTarea(cont, tarea, soyDocente) {
           materialDeTarea(cont, tarea, soyDocente);
         } }, icono('refrescar')) : null);
     }))));
+}
+
+function venceTexto(iso) {
+  const d = new Date(iso), hoy = new Date();
+  const dias = Math.round((new Date(d.toDateString()) - new Date(hoy.toDateString())) / 864e5);
+  if (dias <= 0) return 'hoy';
+  if (dias === 1) return 'mañana';
+  if (dias < 7) return 'el ' + d.toLocaleDateString('es-AR', { weekday: 'long' });
+  return 'el ' + d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
 }
