@@ -804,3 +804,15 @@ html.osc .material-opcion:hover { background: rgba(255, 255, 255, .05); }
 .ios-compartir { display: inline-flex; vertical-align: -4px; color: #0a84ff; }
 .aviso-instalar-cerrar { flex: none; min-height: 32px; min-width: 32px; padding: 4px; }
 html.osc .aviso-instalar { background: #111c33; border-color: #22304a; }
+
+/* Inicio de sesión: exactamente del alto de la pantalla (sin scroll de más) */
+.fondo-ingreso { box-sizing: border-box; min-height: 100vh; min-height: 100dvh; padding-bottom: max(24px, env(safe-area-inset-bottom)); overscroll-behavior: none; }
+/* iPhone: los campos con letra menor a 16 px hacen que Safari agrande la pantalla al tocarlos */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .caja-ingreso { padding: 20px 18px; }
+  .caja-ingreso .logos img { height: 84px; }
+  .caja-ingreso .logos img.escudo { height: 58px; }
+}
