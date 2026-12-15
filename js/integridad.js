@@ -13,7 +13,7 @@ export function fijarContexto(claseId = null, trabajoId = null) {
   contexto = { claseId, trabajoId };
 }
 
-function registrar(tipo, caracteres) {
+export function registrar(tipo, caracteres) {
   const ahora = Date.now();
   if (ultimoAviso[tipo] && ahora - ultimoAviso[tipo] < 4000) return; // no llenar la base
   ultimoAviso[tipo] = ahora;

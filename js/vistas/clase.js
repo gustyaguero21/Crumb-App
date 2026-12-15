@@ -139,12 +139,15 @@ export async function editarTarea(clase, tarea = null) {
         campo('Máximo por grupo', { name: 'max_integrantes', type: 'number', min: 1, max: 10, value: tarea?.max_integrantes || 4 }),
         campo('Fecha de entrega (opcional)', { name: 'vence_at', type: 'datetime-local', value: aFecha(tarea?.vence_at) })),
       casilla('Permitir entregar con un enlace de Canva', { name: 'permite_canva', checked: tarea ? tarea.permite_canva : true }),
+      casilla('Permitir copiar y pegar texto en esta tarea (si no, queda bloqueado y se registra cada intento)', { name: 'permite_pegar', checked: !!tarea?.permite_pegar }),
       tilde, caja);
   }, async (d) => {
     const datos = {
       titulo: d.titulo.trim(), consigna: d.consigna.trim(), modo: d.modo,
       max_integrantes: Math.max(1, Math.min(10, parseInt(d.max_integrantes, 10) || 1)),
       permite_canva: d.permite_canva === 'on',
+      // Solo se manda si se usa, así crear tareas sigue andando aunque falte correr permite_pegar.sql
+      ...(d.permite_pegar === 'on' || tarea?.permite_pegar ? { permite_pegar: d.permite_pegar === 'on' } : {}),
       vence_at: d.vence_at ? new Date(d.vence_at).toISOString() : null,
     };
     let tareaId = tarea?.id;

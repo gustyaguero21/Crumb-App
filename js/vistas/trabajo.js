@@ -4,10 +4,11 @@ import { sb, ok, rpc, estado, esSuperadmin, esDirectivo } from '../sb.js';
 import {
   h, vaciar, icono, campo, confirmar, cargando, toast, avisarError, fecha, nombreDe, avatar, abrirModal,
 } from '../ui.js';
-import { fijarContexto } from '../integridad.js';
+import { fijarContexto, registrar } from '../integridad.js';
 import { abrirDocumento } from '../colab.js';
 import { crearEditorDocumento, crearEditorPresentacion } from '../editor.js';
 import { crearPanelCrumb } from '../crumb-chat.js';
+import { crearEditorDocumentoV2 } from '../editor-doc2.js';
 
 const RE_CANVA = /^https:\/\/([a-z0-9-]+\.)*canva\.(com|link)\//i;
 
@@ -42,22 +43,46 @@ export async function render(main, [trabajoId]) {
   const ESTADO = { borrador: ['ambar', 'En progreso'], entregado: ['verde', 'Entregado'], devuelto: ['azul', 'Devuelto'] };
   const [colorEstado, textoEstado] = ESTADO[t.estado];
 
+  let editor = null;
   const sesion = await abrirDocumento({
     trabajoId: t.id, puedeEscribir,
-    alEstado: (txt) => { guardado.textContent = txt; },
+    alEstado: (txt) => { guardado.textContent = txt; editor?.estado?.(txt); },
     alPresencia: (lista) => { enLinea = new Set(lista.map((x) => x.id)); dibujarAvatares(); },
   });
-  const editor = esPresentacion
+  // Documentos: editor nuevo estilo Docs (con localStorage crumb_editor_viejo=1 se abre el anterior, por si hace falta)
+  let viejo = false; try { viejo = localStorage.getItem('crumb_editor_viejo') === '1'; } catch { /* nada */ }
+  const docV2 = !esPresentacion && !viejo;
+  let tituloTimer;
+  editor = esPresentacion
     ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente })
-    : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
+    : docV2
+      ? crearEditorDocumentoV2({
+        ydoc: sesion.ydoc, editable: puedeEscribir, trabajoId: t.id, puedeImprimir: soyDocente,
+        permitePegar: soyDocente || !!t.tarea?.permite_pegar,
+        titulo, puedeRenombrar: libre && puedeEscribir, yo,
+        iniciales: ((estado.perfil.nombre || '?')[0] + (estado.perfil.apellido || ' ')[0]).toUpperCase(), miNombre: nombreDe(estado.perfil),
+        nombres: Object.fromEntries(personas.map((p) => [p.id, p.nombre])),
+        alTitulo: (nuevo) => {
+          nuevo = (nuevo || '').trim().slice(0, 160);
+          if (!libre || !nuevo || nuevo === t.titulo) return;
+          if (tituloEl.tagName === 'INPUT') tituloEl.value = nuevo;
+          clearTimeout(tituloTimer);
+          tituloTimer = setTimeout(async () => {
+            try { ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo; } catch (e) { avisarError(e); }
+          }, 900);
+        },
+        alCompartir: soyMiembro || soyDocente ? () => compartir(t, personas, { libre, soyEditor, soyDocente }) : null,
+        alBloqueo: (tipo, caracteres) => registrar(tipo === 'copiar' ? 'copiar' : 'pegar', caracteres),
+      })
+      : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
 
   let cuentaTimer;
   const contar = () => { clearTimeout(cuentaTimer); cuentaTimer = setTimeout(() => { palabras.textContent = `${editor.contarPalabras()} palabras`; }, 600); };
-  if (!esPresentacion) { contar(); sesion.ydoc.on('update', contar); }
+  if (!esPresentacion && !docV2) { contar(); sesion.ydoc.on('update', contar); }
 
   const volver = libre ? `#/clase/${t.clase.id}/documentos` : `#/tarea/${t.tarea.id}`;
   // En los documentos libres el título se cambia tocándolo
-  const tituloEl = libre && puedeEscribir
+  const tituloEl = libre && puedeEscribir && !docV2
     ? h('input', { class: 'titulo-editable', value: t.titulo, maxlength: 160, 'aria-label': 'Título del documento' })
     : h('b', null, titulo);
   if (tituloEl.tagName === 'INPUT') {
@@ -75,11 +100,13 @@ export async function render(main, [trabajoId]) {
     avatares,
     libre ? (soyMiembro && !soyEditor ? h('span', { class: 'badge' }, icono('ojo'), 'Solo lectura') : null)
       : h('span', { class: 'badge ' + colorEstado }, t.nota ? `${textoEstado} · ${t.nota}` : textoEstado),
-    !soyDocente ? h('span', { class: 'chip-bloqueo', title: 'En Crumb no se puede copiar ni pegar' }, icono('candado'), 'Sin copiar/pegar') : null,
-    esPresentacion ? null : palabras,
-    guardado,
+    !soyDocente ? (docV2 && t.tarea?.permite_pegar
+      ? h('span', { class: 'chip-bloqueo permitido', title: 'Tu profe permitió copiar y pegar en esta tarea' }, icono('check'), 'Copiar/pegar permitido')
+      : h('span', { class: 'chip-bloqueo', title: 'En Crumb no se puede copiar ni pegar' }, icono('candado'), 'Sin copiar/pegar')) : null,
+    esPresentacion || docV2 ? null : palabras,
+    docV2 ? null : guardado,
     esPresentacion ? h('button', { onclick: () => editor.presentar() }, icono('play'), 'Presentar') : null,
-    soyMiembro || soyDocente ? h('button', { class: 'pri', onclick: () => compartir(t, personas, { libre, soyEditor, soyDocente }) }, icono('compartir'), 'Compartir') : null,
+    !docV2 && (soyMiembro || soyDocente) ? h('button', { class: 'pri', onclick: () => compartir(t, personas, { libre, soyEditor, soyDocente }) }, icono('compartir'), 'Compartir') : null,
     !libre && soyEditor && t.estado !== 'entregado' ? h('button', { class: 'verde', onclick: entregar }, icono('check'), 'Entregar') : null);
 
   async function entregar() {
@@ -87,6 +114,7 @@ export async function render(main, [trabajoId]) {
       ? 'Se entrega el trabajo de todo el grupo y ya no se puede editar (salvo que el profe lo devuelva). ¿Entregar?'
       : 'Una vez entregado ya no se puede editar (salvo que el profe lo devuelva). ¿Entregar?', { boton: 'Entregar', titulo: 'Entregar trabajo' })) return;
     try {
+      editor.guardarYa?.();
       await sesion.guardarYa();
       await rpc('crumb_entregar', { p_trabajo: t.id, p_canva: null });
       toast('¡Trabajo entregado!');
@@ -95,7 +123,7 @@ export async function render(main, [trabajoId]) {
   }
 
   // ---------- Consigna, devolución y Canva ----------
-  const consigna = libre ? null : h('details', { class: 'card', style: { padding: '12px 16px' }, open: !t.tarea.consigna ? null : (soyDocente ? null : true) },
+  const consigna = libre ? null : h('details', { class: 'card', style: { padding: '12px 16px' }, open: !t.tarea.consigna ? null : (soyDocente || (docV2 && window.innerWidth <= 860) ? null : true) },
     h('summary', { style: { cursor: 'pointer', fontWeight: 700, color: 'var(--azul)' } }, 'Consigna', t.tarea.vence_at ? ` · entrega ${fecha(t.tarea.vence_at, true)}` : ''),
     h('p', { class: 'consigna', style: { marginTop: '8px' } }, t.tarea.consigna || 'Sin consigna escrita.'));
 
@@ -133,17 +161,35 @@ export async function render(main, [trabajoId]) {
     lateral = await panelDocente(t, personas, () => render(main, [trabajoId]));
   }
 
+  // Panel lateral (Crumb IA / corrección) que se puede ocultar para escribir a pantalla completa
+  let panelOculto = false;
+  try { panelOculto = localStorage.getItem('crumb_panel_oculto') === '1'; } catch { /* nada */ }
+  const layout = h('div', { class: 'trabajo-layout' + (lateral && !panelOculto ? '' : ' sin-panel') });
+  if (lateral) {
+    const txt = soyDocente ? 'Corrección' : 'Crumb IA';
+    const btnPanel = h('button', { class: 'btn-panel' + (panelOculto ? '' : ' act'), title: `Mostrar u ocultar ${txt}`, onclick: () => {
+      panelOculto = !panelOculto;
+      layout.classList.toggle('sin-panel', panelOculto);
+      btnPanel.classList.toggle('act', !panelOculto);
+      try { localStorage.setItem('crumb_panel_oculto', panelOculto ? '1' : '0'); } catch { /* nada */ }
+    } }, icono(soyDocente ? 'check' : 'chispa'), h('span', null, txt));
+    barra.insertBefore(btnPanel, barra.lastChild);
+  }
+  if (docV2) document.body.classList.add('con-doc-v2');
   vaciar(main,
     h('div', { class: 'migas' }, h('a', { href: '#/' }, esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'), '›', h('a', { href: `#/clase/${t.clase.id}` }, t.clase.nombre), '›',
       h('a', { href: volver }, libre ? 'Documentos' : t.tarea.titulo)),
     barra,
-    h('div', { class: 'trabajo-layout' + (lateral ? '' : ' sin-panel') },
-      h('div', null, consigna, devolucionAlumno, editor.el, canva),
-      lateral),
-    flotante);
+    layout);
+  vaciar(layout,
+      h('div', { class: 'trabajo-principal' }, consigna, devolucionAlumno, editor.el, canva),
+      lateral);
+  if (flotante) main.append(flotante);
 
   return () => {
     clearTimeout(cuentaTimer);
+    clearTimeout(tituloTimer);
+    document.body.classList.remove('con-doc-v2');
     sesion.ydoc.off('update', contar);
     editor.destruir();
     sesion.cerrar();
