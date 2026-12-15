@@ -71,6 +71,12 @@ export function crearEditorDocumentoV2({
     const top = marco.getBoundingClientRect().top + window.scrollY;
     const alto = Math.max(window.innerWidth <= 860 ? 360 : 460, window.innerHeight - top - 10);
     marco.style.height = alto + 'px';
+    // El panel de Crumb IA (o de corrección) termina a la misma altura que el documento
+    const panel = document.querySelector('.trabajo-layout > .panel-crumb.lateral');
+    if (panel && window.innerWidth > 1000) {
+      const pt = panel.getBoundingClientRect().top + window.scrollY;
+      panel.style.height = Math.max(360, top + alto - pt) + 'px';
+    }
   };
   const alToggle = () => setTimeout(ajustar, 30);
   window.addEventListener('resize', ajustar);
@@ -86,6 +92,6 @@ export function crearEditorDocumentoV2({
     },
     guardarYa: () => api?.guardarYa(),
     contarPalabras: () => api?.palabras() || 0,
-    destruir: () => { mapa.unobserve(alRemoto); window.removeEventListener('resize', ajustar); document.removeEventListener('toggle', alToggle, true); delete window.CRUMB_DOC; },
+    destruir: () => { const pn = document.querySelector('.panel-crumb.lateral'); if (pn) pn.style.height = ''; mapa.unobserve(alRemoto); window.removeEventListener('resize', ajustar); document.removeEventListener('toggle', alToggle, true); delete window.CRUMB_DOC; },
   };
 }

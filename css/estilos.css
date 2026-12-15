@@ -1220,3 +1220,9 @@ body.con-doc-v2 .trabajo-principal > details.card { margin-bottom: 8px; }
 }
 .tipo-icono.doc { background: #e8f0fe; color: #0b57d0; }
 html.osc .tipo-icono.doc { background: #1c2b4a; color: #8fb0ff; }
+/* El panel de Crumb IA del editor usa la clase "lateral" igual que el menú: que no herede su ancho ni su relleno */
+@media (min-width: 1001px) {
+  .trabajo-layout:not(.sin-panel) { grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 440px); }
+  .panel-crumb.lateral { width: auto; padding: 0; gap: 0; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; }
+  html.osc .panel-crumb.lateral { border-color: #22304a; }
+}
