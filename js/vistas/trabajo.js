@@ -9,6 +9,7 @@ import { abrirDocumento } from '../colab.js';
 import { crearEditorDocumento, crearEditorPresentacion } from '../editor.js';
 import { crearPanelCrumb } from '../crumb-chat.js';
 import { crearEditorDocumentoV2 } from '../editor-doc2.js';
+import { indexarMaterial } from '../indexar.js';
 
 const RE_CANVA = /^https:\/\/([a-z0-9-]+\.)*canva\.(com|link)\//i;
 
@@ -31,6 +32,9 @@ export async function render(main, [trabajoId]) {
   const esPresentacion = (t.tarea?.tipo || t.tipo) === 'presentacion';
   const titulo = libre ? t.titulo : t.tarea.titulo;
   fijarContexto(t.clase.id, t.id);
+  // ¿Este documento es material de la clase? (los alumnos lo leen; si el profe lo cambia, Crumb IA lo vuelve a leer)
+  const comoMaterial = libre ? (await sb.from('crumb_materiales').select('id, tipo, documento_id, titulo').eq('documento_id', t.id).maybeSingle()).data : null;
+  let cambiosPropios = false;
 
   // ---------- Barra ----------
   const guardado = h('span', { class: 'estado-guardado' });
@@ -68,7 +72,10 @@ export async function render(main, [trabajoId]) {
           if (tituloEl.tagName === 'INPUT') tituloEl.value = nuevo;
           clearTimeout(tituloTimer);
           tituloTimer = setTimeout(async () => {
-            try { ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo; } catch (e) { avisarError(e); }
+            try {
+              ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo;
+              if (comoMaterial && soyDocente) await sb.from('crumb_materiales').update({ titulo: nuevo }).eq('id', comoMaterial.id);
+            } catch (e) { avisarError(e); }
           }, 900);
         },
         alCompartir: soyMiembro || soyDocente ? () => compartir(t, personas, { libre, soyEditor, soyDocente }) : null,
@@ -79,6 +86,8 @@ export async function render(main, [trabajoId]) {
   let cuentaTimer;
   const contar = () => { clearTimeout(cuentaTimer); cuentaTimer = setTimeout(() => { palabras.textContent = `${editor.contarPalabras()} palabras`; }, 600); };
   if (!esPresentacion && !docV2) { contar(); sesion.ydoc.on('update', contar); }
+  const marcarCambio = (_u, origen) => { if (origen !== 'remoto') cambiosPropios = true; };
+  if (comoMaterial && puedeEscribir) sesion.ydoc.on('update', marcarCambio);
 
   const volver = libre ? `#/clase/${t.clase.id}/documentos` : `#/tarea/${t.tarea.id}`;
   // En los documentos libres el título se cambia tocándolo
@@ -98,7 +107,9 @@ export async function render(main, [trabajoId]) {
       tituloEl,
       h('small', null, `${t.clase.nombre} · ${libre ? (esPresentacion ? 'Presentación' : 'Documento') : personas.map(nombreDe).join(', ')}`)),
     avatares,
-    libre ? (soyMiembro && !soyEditor ? h('span', { class: 'badge' }, icono('ojo'), 'Solo lectura') : null)
+    libre ? (comoMaterial && !soyMiembro && !soyDocente ? h('span', { class: 'badge verde' }, icono('archivo'), 'Material de la clase')
+      : comoMaterial && soyEditor ? h('span', { class: 'badge verde', title: 'Los alumnos lo pueden leer y Crumb IA lo usa' }, 'Es material')
+        : soyMiembro && !soyEditor ? h('span', { class: 'badge' }, icono('ojo'), 'Solo lectura') : null)
       : h('span', { class: 'badge ' + colorEstado }, t.nota ? `${textoEstado} · ${t.nota}` : textoEstado),
     !soyDocente ? (docV2 && t.tarea?.permite_pegar
       ? h('span', { class: 'chip-bloqueo permitido', title: 'Tu profe permitió copiar y pegar en esta tarea' }, icono('check'), 'Copiar/pegar permitido')
@@ -190,6 +201,12 @@ export async function render(main, [trabajoId]) {
     clearTimeout(cuentaTimer);
     clearTimeout(tituloTimer);
     document.body.classList.remove('con-doc-v2');
+    if (comoMaterial && cambiosPropios) {
+      // Crumb IA vuelve a leer el documento con los cambios (cuando ya se guardó todo)
+      editor.guardarYa?.();
+      sesion.guardarYa().then(() => indexarMaterial(comoMaterial)).catch((e) => console.warn('No se volvió a leer el material', e.message));
+    }
+    sesion.ydoc.off('update', marcarCambio);
     sesion.ydoc.off('update', contar);
     editor.destruir();
     sesion.cerrar();

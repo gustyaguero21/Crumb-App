@@ -1218,3 +1218,5 @@ body.con-doc-v2 .trabajo-principal > details.card { margin-bottom: 8px; }
   body.con-doc-v2 .trabajo-principal > details.card { padding: 8px 12px !important; }
   body.con-doc-v2 .trabajo-principal > details.card .consigna { font-size: .9rem; }
 }
+.tipo-icono.doc { background: #e8f0fe; color: #0b57d0; }
+html.osc .tipo-icono.doc { background: #1c2b4a; color: #8fb0ff; }

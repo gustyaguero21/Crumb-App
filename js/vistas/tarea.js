@@ -109,13 +109,14 @@ async function vistaDocente(zona, tarea) {
 async function materialDeTarea(cont, tarea, soyDocente) {
   let lista = [];
   try {
-    lista = ok(await sb.from('crumb_tarea_materiales').select('material:crumb_materiales(id, titulo, storage_path, mime, estado_ia, error_ia, tipo, url)').eq('tarea_id', tarea.id))
+    lista = ok(await sb.from('crumb_tarea_materiales').select('material:crumb_materiales(id, titulo, storage_path, documento_id, mime, estado_ia, error_ia, tipo, url)').eq('tarea_id', tarea.id))
       .map((v) => v.material).filter(Boolean).sort((x, y) => x.titulo.localeCompare(y.titulo));
   } catch { return; }
   if (!lista.length) return;
   const ESTADOS = { pendiente: ['ambar', 'Crumb: pendiente'], procesando: ['azul', 'Crumb: leyendo…'], listo: ['verde', 'Crumb lo usa'], error: ['rojo', 'Crumb: error'], no_aplica: ['', 'Crumb no lo lee'] };
   const abrir = async (m) => {
     if (m.tipo === 'link') { window.open(m.url, '_blank', 'noopener'); return; }
+    if (m.tipo === 'documento') { location.hash = `#/trabajo/${m.documento_id}`; return; }
     location.hash = `#/material/${m.id}`;
   };
   vaciar(cont, h('div', { class: 'material-tarea' },
@@ -124,7 +125,7 @@ async function materialDeTarea(cont, tarea, soyDocente) {
     h('div', { class: 'lista' }, lista.map((m) => {
       const [color, texto] = ESTADOS[m.estado_ia] || ESTADOS.pendiente;
       return h('div', { class: 'fila-item' },
-        h('span', { class: 'tipo-icono' }, m.tipo === 'link' ? 'LINK' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase() || icono('archivo')),
+        h('span', { class: 'tipo-icono' + (m.tipo === 'documento' ? ' doc' : '') }, m.tipo === 'link' ? 'LINK' : m.tipo === 'documento' ? 'DOC' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase() || icono('archivo')),
         h('button', { class: 'principal fantasma', style: { textAlign: 'left', display: 'block', padding: 0, minHeight: 0 }, onclick: () => abrir(m) }, h('b', null, m.titulo),
           soyDocente && m.estado_ia === 'error' && m.error_ia ? h('small', { style: { display: 'block', color: 'var(--rojo)', whiteSpace: 'normal' } }, 'Motivo: ' + m.error_ia) : null),
         soyDocente ? h('span', { class: 'badge ' + color }, texto) : null,

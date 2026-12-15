@@ -105,25 +105,34 @@ export async function editarTarea(clase, tarea = null) {
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
   // Material de la clase (pestaña Material) para elegir en la tarea, e indicaciones para Crumb IA
-  const [materiales, vinculos, ia] = await Promise.all([
-    sb.from('crumb_materiales').select('id, titulo, tipo, storage_path, estado_ia').eq('clase_id', clase.id).is('tarea_id', null).order('creado_at', { ascending: false }).then(ok),
+  const [materiales, vinculos, ia, misDocs] = await Promise.all([
+    sb.from('crumb_materiales').select('id, titulo, tipo, storage_path, documento_id, estado_ia').eq('clase_id', clase.id).is('tarea_id', null).order('creado_at', { ascending: false }).then(ok),
     tarea ? sb.from('crumb_tarea_materiales').select('material_id').eq('tarea_id', tarea.id).then(ok) : [],
     tarea ? sb.from('crumb_tareas_ia').select('instrucciones, usar_ia').eq('tarea_id', tarea.id).maybeSingle().then(ok) : null,
+    // Documentos que hizo el profe en la clase (pestaña Documentos): también se pueden elegir como material
+    sb.from('crumb_trabajos').select('id, titulo').eq('clase_id', clase.id).is('tarea_id', null).eq('tipo', 'documento')
+      .eq('creado_por', estado.perfil.id).order('actualizado_at', { ascending: false }).then(ok).catch(() => []),
   ]);
+  const yaSonMaterial = new Set(materiales.map((m) => m.documento_id).filter(Boolean));
+  const docsNuevos = misDocs.filter((d) => !yaSonMaterial.has(d.id));
   const elegidosAntes = new Set(vinculos.map((v) => v.material_id));
-  const ext = (m) => (m.tipo === 'link' ? 'LINK' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase());
+  const ext = (m) => (m.tipo === 'link' ? 'LINK' : m.tipo === 'documento' ? 'DOC' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase());
   const ESTADO_IA = { listo: 'Crumb lo leyó', pendiente: 'Crumb: pendiente', procesando: 'Crumb: leyendo', error: 'Crumb no lo pudo leer', no_aplica: 'Crumb no lo lee' };
-  const listaMat = materiales.length
+  const listaMat = materiales.length || docsNuevos.length
     ? h('div', { class: 'elegir-material' }, materiales.map((m) => h('label', { class: 'material-opcion' },
       h('input', { type: 'checkbox', name: 'mat_' + m.id, checked: elegidosAntes.has(m.id) }),
-      h('span', { class: 'tipo-icono chico' }, ext(m) || icono('archivo')),
-      h('span', { class: 'principal' }, h('b', null, m.titulo), h('small', null, ESTADO_IA[m.estado_ia] || '')))))
+      h('span', { class: 'tipo-icono chico' + (m.tipo === 'documento' ? ' doc' : '') }, ext(m) || icono('archivo')),
+      h('span', { class: 'principal' }, h('b', null, m.titulo), h('small', null, (m.tipo === 'documento' ? 'Tu documento · ' : '') + (ESTADO_IA[m.estado_ia] || ''))))),
+    docsNuevos.map((d) => h('label', { class: 'material-opcion' },
+      h('input', { type: 'checkbox', name: 'doc_' + d.id }),
+      h('span', { class: 'tipo-icono chico doc' }, 'DOC'),
+      h('span', { class: 'principal' }, h('b', null, d.titulo), h('small', null, 'Tu documento de Crumb')))))
     : h('div', { class: 'aviso' }, 'No hay material subido en esta clase. Subilo primero en la pestaña "Material" y después elegilo acá.');
   const conMaterial = elegidosAntes.size > 0 || !!ia?.instrucciones;
   const caja = h('div', { class: 'tarea-ia' + (conMaterial ? '' : ' oculto') },
     h('p', { class: 'muted', style: { margin: '0 0 8px' } }, 'Elegí el material de la clase que va con esta tarea. Los alumnos lo ven en la tarea.'),
     listaMat,
-    materiales.length ? casilla('Que Crumb IA use este material para explicarles el tema (sin hacerles la tarea)', { name: 'usar_ia', checked: ia ? ia.usar_ia !== false : true }) : null,
+    materiales.length || docsNuevos.length ? casilla('Que Crumb IA use este material para explicarles el tema (sin hacerles la tarea)', { name: 'usar_ia', checked: ia ? ia.usar_ia !== false : true }) : null,
     campo('Indicaciones para Crumb IA (opcional; solo las lee Crumb, los alumnos no las ven)', { name: 'instrucciones', tag: 'textarea', rows: 3, maxlength: 6000, value: ia?.instrucciones || '',
       placeholder: 'Ej.: Explicales con ejemplos de la vida diaria. Que se guíen con el capítulo 3. No les des las fechas: que las busquen.' }));
   const tilde = casilla('Usar material de la clase en esta tarea', { name: 'con_material', checked: conMaterial,
@@ -169,13 +178,22 @@ export async function editarTarea(clase, tarea = null) {
     // Material elegido e indicaciones para Crumb IA
     const usar = d.con_material === 'on';
     const elegidos = new Set(usar ? materiales.filter((m) => d['mat_' + m.id] === 'on').map((m) => m.id) : []);
+    // Documentos del profe elegidos por primera vez: pasan a ser material de la clase y Crumb los lee
+    for (const doc of usar ? docsNuevos.filter((x) => d['doc_' + x.id] === 'on') : []) {
+      const m = ok(await sb.from('crumb_materiales').insert({
+        clase_id: clase.id, titulo: doc.titulo.slice(0, 160), tipo: 'documento', documento_id: doc.id,
+        usar_en_ia: true, estado_ia: 'pendiente', subido_por: estado.perfil.id,
+      }).select('*').single());
+      elegidos.add(m.id);
+      indexarMaterial(m).catch((e) => toast(`Crumb no pudo leer "${m.titulo}": ${e.message}`, true));
+    }
     const sacar = [...elegidosAntes].filter((id) => !elegidos.has(id));
     const poner = [...elegidos].filter((id) => !elegidosAntes.has(id));
     if (sacar.length) ok(await sb.from('crumb_tarea_materiales').delete().eq('tarea_id', tareaId).in('material_id', sacar));
     if (poner.length) ok(await sb.from('crumb_tarea_materiales').insert(poner.map((material_id) => ({ tarea_id: tareaId, material_id }))));
     const instrucciones = usar ? (d.instrucciones || '').trim() : '';
     if (ia || instrucciones || elegidos.size) {
-      ok(await sb.from('crumb_tareas_ia').upsert({ tarea_id: tareaId, instrucciones, usar_ia: usar && (d.usar_ia === 'on' || !materiales.length), actualizado_at: new Date().toISOString() }));
+      ok(await sb.from('crumb_tareas_ia').upsert({ tarea_id: tareaId, instrucciones, usar_ia: usar && (d.usar_ia === 'on' || !(materiales.length || docsNuevos.length)), actualizado_at: new Date().toISOString() }));
     }
   }
 }
@@ -200,7 +218,8 @@ async function documentos(cont, { clase, soyDocente }) {
     const mio = d.creado_por === yo;
     const yoM = d.miembros.find((m) => m.usuario_id === yo);
     const otros = d.miembros.filter((m) => m.usuario_id !== d.creado_por).length;
-    const etiqueta = mio ? null : yoM ? h('span', { class: 'badge ' + (yoM.permiso === 'ver' ? '' : 'azul') }, yoM.permiso === 'ver' ? 'Solo lectura' : 'Editás') : h('span', { class: 'badge' }, 'Supervisión');
+    const etiqueta = mio ? null : yoM ? h('span', { class: 'badge ' + (yoM.permiso === 'ver' ? '' : 'azul') }, yoM.permiso === 'ver' ? 'Solo lectura' : 'Editás')
+      : h('span', { class: 'badge' + (soyDocente ? '' : ' verde') }, soyDocente ? 'Supervisión' : 'Material');
     return h('div', { class: 'fila-item' },
       h('span', { class: 'tipo-icono' + (d.tipo === 'presentacion' ? ' verde' : '') }, icono(d.tipo === 'presentacion' ? 'presentacion' : 'documento')),
       h('a', { class: 'principal', href: `#/trabajo/${d.id}`, style: { color: 'inherit', textDecoration: 'none' } },
@@ -248,7 +267,28 @@ async function material(cont, { clase, soyDocente }) {
 
   async function abrir(m) {
     if (m.tipo === 'link') { window.open(m.url, '_blank', 'noopener'); return; }
+    if (m.tipo === 'documento') { location.hash = `#/trabajo/${m.documento_id}`; return; }
     location.hash = `#/material/${m.id}`;
+  }
+
+  async function agregarDocumento() {
+    const yaEstan = new Set(lista.map((m) => m.documento_id).filter(Boolean));
+    const docs = ok(await sb.from('crumb_trabajos').select('id, titulo').eq('clase_id', clase.id).is('tarea_id', null).eq('tipo', 'documento')
+      .eq('creado_por', estado.perfil.id).order('actualizado_at', { ascending: false })).filter((d) => !yaEstan.has(d.id));
+    if (!docs.length) { toast('No tenés documentos nuevos en esta clase. Crealos en la pestaña Documentos.', true); return; }
+    let creado = null;
+    const r = await formularioModal('Usar un documento como material', (f) => f.append(
+      h('p', { class: 'muted', style: { margin: '0 0 10px' } }, 'Los alumnos lo pueden leer (no editar) y Crumb IA lo usa para explicarles. Si después lo cambiás, Crumb lo vuelve a leer.'),
+      campo('Documento', { name: 'doc', tag: 'select', opciones: docs.map((d) => [d.id, d.titulo]) })),
+    async (d) => {
+      const doc = docs.find((x) => x.id === d.doc);
+      creado = ok(await sb.from('crumb_materiales').insert({
+        clase_id: clase.id, titulo: doc.titulo.slice(0, 160), tipo: 'documento', documento_id: doc.id,
+        usar_en_ia: true, estado_ia: 'pendiente', subido_por: estado.perfil.id,
+      }).select('*').single());
+      return true;
+    }, { textoBoton: 'Agregar' });
+    if (r && creado) { yaIntentados.add(creado.id); procesar(creado).then(recargar); recargar(); }
   }
 
   async function procesar(m, archivo) {
@@ -287,22 +327,23 @@ async function material(cont, { clase, soyDocente }) {
 
   const fila = (m) => {
     const [color, texto] = ESTADOS[m.estado_ia] || ESTADOS.pendiente;
-    const ext = m.tipo === 'link' ? 'LINK' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase();
+    const ext = m.tipo === 'link' ? 'LINK' : m.tipo === 'documento' ? 'DOC' : (m.storage_path?.split('.').pop() || '').slice(0, 4).toUpperCase();
+    const leible = m.tipo === 'archivo' || m.tipo === 'documento';
     return h('div', { class: 'fila-item' },
-      h('span', { class: 'tipo-icono' }, ext || icono('archivo')),
+      h('span', { class: 'tipo-icono' + (m.tipo === 'documento' ? ' doc' : '') }, ext || icono('archivo')),
       h('button', { class: 'principal fantasma', style: { textAlign: 'left', display: 'block', padding: 0, minHeight: 0 }, onclick: () => abrir(m) },
-        h('b', null, m.titulo), h('small', null, [fecha(m.creado_at), tamano(m.tamano)].filter(Boolean).join(' · ')),
+        h('b', null, m.titulo), h('small', null, [m.tipo === 'documento' ? 'Documento de Crumb' : null, fecha(m.creado_at), tamano(m.tamano)].filter(Boolean).join(' · ')),
         soyDocente && m.estado_ia === 'error' && m.error_ia ? h('small', { style: { display: 'block', color: 'var(--rojo)', whiteSpace: 'normal' } }, 'Motivo: ' + m.error_ia) : null),
       soyDocente ? h('span', { class: 'badge ' + color, title: m.error_ia || '' }, texto) : null,
       soyDocente ? h('div', { class: 'acciones' },
-        m.tipo === 'archivo' && m.estado_ia !== 'no_aplica'
+        leible && m.estado_ia !== 'no_aplica'
           ? h('button', { class: 'chico icono-btn', title: 'Volver a leer con Crumb', 'aria-label': 'Volver a leer con Crumb', onclick: async (e) => { e.currentTarget.disabled = true; await procesar(m); recargar(); } }, icono('refrescar')) : null,
-        m.estado_ia === 'listo' || (m.estado_ia !== 'no_aplica' && m.tipo === 'archivo')
+        m.estado_ia === 'listo' || (m.estado_ia !== 'no_aplica' && leible)
           ? h('button', { class: 'chico', title: 'Crumb usa este material para ayudar', onclick: async () => {
             try { ok(await sb.from('crumb_materiales').update({ usar_en_ia: !m.usar_en_ia }).eq('id', m.id)); recargar(); } catch (e) { avisarError(e); }
           } }, m.usar_en_ia ? 'IA: sí' : 'IA: no') : null,
         h('button', { class: 'chico icono-btn peligro', title: 'Borrar', 'aria-label': 'Borrar', onclick: async () => {
-          if (!await confirmar(`¿Borrar "${m.titulo}"? Crumb deja de usarlo.`, { peligro: true, boton: 'Borrar' })) return;
+          if (!await confirmar(m.tipo === 'documento' ? `¿Sacar "${m.titulo}" del material? El documento no se borra: sigue en la pestaña Documentos.` : `¿Borrar "${m.titulo}"? Crumb deja de usarlo.`, { peligro: true, boton: m.tipo === 'documento' ? 'Sacar' : 'Borrar' })) return;
           try {
             if (m.storage_path) await sb.storage.from(BUCKET).remove([m.storage_path]);
             ok(await sb.from('crumb_materiales').delete().eq('id', m.id));
@@ -318,14 +359,15 @@ async function material(cont, { clase, soyDocente }) {
           h('p', null, 'Subí lo que necesites, en cualquier formato. Crumb lee PDF, Word, PowerPoint, Excel, texto e imágenes; después, en cada tarea elegís qué material usar.')),
         h('div', { class: 'acciones' },
           h('button', { class: 'pri', onclick: () => archivoInput.click() }, icono('subir'), 'Subir archivos'),
-          h('button', { onclick: agregarLink }, icono('link'), 'Agregar enlace'))),
+          h('button', { onclick: agregarLink }, icono('link'), 'Agregar enlace'),
+          h('button', { onclick: agregarDocumento }, icono('documento'), 'Usar un documento'))),
       archivoInput) : null,
     lista.length ? h('div', { class: 'lista' }, lista.map(fila))
       : h('div', { class: 'card' }, vacio('archivo', soyDocente ? 'Todavía no subiste material.' : 'Tu profe todavía no subió material.')));
 
   // Si algo quedó pendiente (por ejemplo, se cerró la página), seguir
   if (soyDocente) {
-    const pendientes = lista.filter((m) => m.estado_ia === 'pendiente' && m.tipo === 'archivo' && !yaIntentados.has(m.id));
+    const pendientes = lista.filter((m) => m.estado_ia === 'pendiente' && (m.tipo === 'archivo' || m.tipo === 'documento') && !yaIntentados.has(m.id));
     pendientes.forEach((m) => yaIntentados.add(m.id));
     if (pendientes.length) Promise.all(pendientes.map((m) => procesar(m))).then(recargar);
   }

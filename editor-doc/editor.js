@@ -2772,6 +2772,7 @@
         document.querySelectorAll('[data-on-click="window.print()"]').forEach(b => b.remove());
         document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); showToast('Imprimir lo hace tu profe.'); } }, true);
       }
+      if (!CFG.alCompartir) document.querySelectorAll('.share-btn, #share-btn').forEach(b => b.remove());
       const t = document.getElementById('doc-title');
       if (t) { t.value = state.title; document.title = `${state.title} - Crumb`; }
       const av = document.querySelector('.avatar-circle');

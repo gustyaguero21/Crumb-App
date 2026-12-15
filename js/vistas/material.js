@@ -15,9 +15,10 @@ async function cargarPdfjs() {
 
 export async function render(main, [materialId]) {
   vaciar(main, cargando('Abriendo material…'));
-  const m = ok(await sb.from('crumb_materiales').select('id, clase_id, titulo, tipo, storage_path, mime, url, clase:crumb_clases(nombre)').eq('id', materialId).maybeSingle());
+  const m = ok(await sb.from('crumb_materiales').select('id, clase_id, titulo, tipo, storage_path, documento_id, mime, url, clase:crumb_clases(nombre)').eq('id', materialId).maybeSingle());
   if (!m) throw new Error('Este material no existe o no tenés acceso.');
   if (m.tipo === 'link') { location.replace(m.url); return; }
+  if (m.tipo === 'documento') { location.replace(`#/trabajo/${m.documento_id}`); return; }
   document.title = `${m.titulo} · Crumb`;
   const blob = ok(await sb.storage.from(BUCKET).download(m.storage_path));
   const ext = (m.storage_path.split('.').pop() || '').toLowerCase();

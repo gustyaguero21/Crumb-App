@@ -2,6 +2,7 @@
 // navegador (PDF, Word, texto) y lo manda a la función "crumb-indexar",
 // que lo corta en pedazos y guarda los embeddings.
 import { sb, ok, funcion } from './sb.js';
+import { Y } from '../vendor/editor.js';
 
 export const BUCKET = 'crumb-material';
 const MAX_PAGINAS = 400;
@@ -118,7 +119,36 @@ async function textoDeDocx(buffer) {
  * Procesa un material. archivo (File/Blob) es opcional: si no está, se baja del Storage.
  * alCambiar(estado) informa el progreso a la pantalla.
  */
+/** Texto de un documento de Crumb (para que Crumb IA lo use como material) */
+export async function textoDeDocumento(trabajoId) {
+  const ydoc = new Y.Doc();
+  for (let desde = 0; ; desde += 500) {
+    const lote = ok(await sb.from('crumb_doc_cambios').select('id, cambio').eq('trabajo_id', trabajoId).order('id').range(desde, desde + 499));
+    for (const f of lote) { try { Y.applyUpdate(ydoc, Uint8Array.from(atob(f.cambio), (c) => c.charCodeAt(0))); } catch { /* nada */ } }
+    if (lote.length < 500) break;
+  }
+  const deHtml = (html) => {
+    const d = new DOMParser().parseFromString(`<body>${(html || '').replace(/<\/(p|div|h[1-6]|li|tr|br|paragraph|heading|listitem)>/gi, '$&\n')}</body>`, 'text/html');
+    return (d.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  };
+  let datos = null;
+  try { datos = JSON.parse(ydoc.getMap('docv2').get('json') || 'null'); } catch { /* nada */ }
+  if (datos) {
+    const paginas = (datos.pages || []).map((p, i) => ({ pagina: i + 1, texto: deHtml(p) })).filter((p) => p.texto);
+    const enc = deHtml(datos.headerHtml);
+    if (enc && paginas[0]) paginas[0].texto = enc + '\n' + paginas[0].texto;
+    return paginas;
+  }
+  const viejo = deHtml(ydoc.getXmlFragment('documento').toString());
+  return viejo ? [{ pagina: null, texto: viejo }] : [];
+}
+
 export async function indexarMaterial(material, archivo = null) {
+  if (material.tipo === 'documento') {
+    const paginas = await textoDeDocumento(material.documento_id);
+    if (!paginas.length) throw new Error('El documento está vacío');
+    return funcion('crumb-indexar', { material_id: material.id, paginas: paginas.map((p) => ({ ...p, texto: p.texto.slice(0, MAX_CARACTERES) })), ocr: false });
+  }
   const tipo = tipoDeArchivo(material.storage_path || '', material.mime || '');
   if (material.tipo !== 'archivo' || tipo === 'otro') return { estado: 'no_aplica' };
   if (!archivo) archivo = ok(await sb.storage.from(BUCKET).download(material.storage_path));
