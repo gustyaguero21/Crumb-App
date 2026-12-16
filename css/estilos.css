@@ -1438,3 +1438,19 @@ html.osc .tabs a.act { color: #7aa2ff !important; border-bottom-color: #7aa2ff !
   .lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
   .lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
 }
+/* Celular: el menú ☰ tampoco scrollea (solo la lista de clases si no entra) */
+@media (max-width: 1023px) {
+  .lateral { overflow: hidden !important; overscroll-behavior: contain; touch-action: none; }
+  .lateral .lat-clases { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .lateral .lat-esp { flex: 1 0 8px; }
+  .velo-menu { touch-action: none; }
+}
+@media (max-width: 1023px) and (max-height: 760px) {
+  .lateral .lat-marca { padding-bottom: 10px !important; }
+  .lateral .lat-link { padding-top: 8px !important; padding-bottom: 8px !important; }
+  .lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
+  .lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
+}
+/* El brillo verde de abajo del menú no debe agregar espacio para scrollear */
+.lateral { overflow: clip !important; }
+.lateral::after { bottom: 0 !important; height: 220px !important; border-radius: 50% 50% 0 0 !important; }
