@@ -31,16 +31,14 @@ export async function render(main, [claseId, pestana = 'muro']) {
 
   const contenido = h('div');
   vaciar(main,
-    h('div', { class: 'migas' }, h('a', { href: '#/' }, soloLectura ? 'Clases' : 'Mis clases'), '›', h('span', null, clase.nombre)),
-    h('div', { class: 'card', style: { borderTop: `5px solid ${clase.color}`, padding: '16px 18px' } },
-      h('div', { class: 'encabezado', style: { marginBottom: 0 } },
+    h('div', { class: 'clase-hero', style: { background: `linear-gradient(135deg, ${clase.color || '#003794'}, #00205a 72%, #1f7a45)` } },
+      h('div', { class: 'fila' },
         h('div', { class: 'titulos' },
           h('h1', null, clase.nombre),
           h('p', null, [clase.curso, clase.archivada ? 'Archivada' : null].filter(Boolean).join(' · ') || ' '),
-          clase.descripcion ? h('p', { style: { marginTop: '6px', color: 'var(--texto)' } }, clase.descripcion) : null),
-        soyDocente ? h('div', { class: 'codigo-box' },
-          h('div', null, h('small', null, 'Código de la clase'), h('span', { class: 'codigo' }, codigoLindo(clase.codigo))),
-          h('button', { class: 'chico', onclick: () => copiarTexto(codigoLindo(clase.codigo)) }, icono('copiar'), 'Copiar')) : null)),
+          clase.descripcion ? h('p', { class: 'desc' }, clase.descripcion) : null),
+        soyDocente ? h('button', { class: 'hero-codigo', title: 'Copiar el código', onclick: () => copiarTexto(codigoLindo(clase.codigo)) },
+          h('small', null, 'Código de la clase'), h('b', null, codigoLindo(clase.codigo)), h('span', null, icono('copiar'), 'Tocá para copiar')) : null)),
     h('nav', { class: 'tabs', 'aria-label': 'Secciones de la clase' },
       pestanas.map(([id, texto, ic]) => h('a', { href: `#/clase/${claseId}/${id}`, class: id === pestana ? 'act' : null }, icono(ic), texto))),
     contenido);

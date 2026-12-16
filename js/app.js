@@ -73,20 +73,23 @@ function menuLateral() {
   if (clasesMenu) pintar(); else cargarClasesMenu().then(pintar);
   const enlace = (href, ic, texto, activo, extra) => h('a', { href: '#' + href, class: 'lat-link' + (activo ? ' act' : '') }, icono(ic), texto, extra || null);
   const planillas = config.PLANILLAS_URL && !esAlumno()
-    ? h('a', { class: 'lat-link', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Planillas')
+    ? h('a', { class: 'lat-cruzado', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Ir a Planillas')
     : null;
   return h('aside', { class: 'lateral', 'aria-label': 'Menú' },
     h('div', { class: 'lat-cabeza' },
-      h('a', { class: 'lat-marca', href: '#/' }, h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }), h('span', null, 'crumb')),
-      crearCampana()),
+      h('a', { class: 'lat-marca', href: '#/' }, h('span', { class: 'lat-escudo' }, h('img', { src: logoCrumb(), alt: '', class: claseLogo || null })),
+        h('span', { class: 'lat-marca-txt' }, h('b', null, 'Crumb'), h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
+      h('span', { class: 'lat-campana-movil' }, crearCampana())),
+    h('div', { class: 'lat-titulo' }, 'Aula'),
     h('nav', { class: 'lat-nav' },
       enlace('/', 'casa', 'Inicio', ruta === '/' || ruta === ''),
       !esAlumno() && !esSuperadmin() && !esDirectivo() ? enlace('/corregir', 'check', 'Para corregir', ruta === '/corregir', insignia) : null,
-      planillas,
       esSuperadmin() ? enlace('/admin', 'ajustes', 'Administración', ruta.startsWith('/admin'))
         : puedeGestionar() ? enlace('/admin/clases', 'ajustes', 'Gestión de clases', ruta.startsWith('/admin')) : null),
     h('div', { class: 'lat-titulo' }, esAlumno() ? 'Mis materias' : esSuperadmin() || esDirectivo() ? 'Clases' : 'Mis clases'),
     lista,
+    h('span', { class: 'lat-esp' }),
+    planillas,
     h('div', { class: 'lat-yo' },
       h('span', { class: 'lat-ini' }, nombreDe(p).split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase()),
       h('div', { class: 'lat-yo-txt' }, h('b', { title: nombreDe(p) }, (p.nombre || nombreDe(p)).trim().split(/\s+/)[0]), h('small', null, rolTexto)),
@@ -99,7 +102,19 @@ function barraSuperior() {
   const ruta = rutaActual();
   const enlace = (href, texto, activo) => h('a', { href: '#' + href, class: activo ? 'act' : null }, texto);
   const rolTexto = { superadmin: 'Superadmin', docente: 'Docente', alumno: 'Alumno' }[p.rol];
+  const migas = h('div', { class: 'sup-migas' }, h('b', null, ruta === '/' || ruta === '' ? 'Inicio' : ruta === '/corregir' ? 'Para corregir' : ruta.startsWith('/admin') ? 'Administración' : ruta.startsWith('/tarea') ? 'Tarea' : ''));
+  const mc = ruta.match(/^\/clase\/([\w-]+)/);
+  if (mc) {
+    const poner = () => { const c = (clasesMenu || []).find((x) => x.id === mc[1]); vaciar(migas, h('a', { href: '#/' }, esAlumno() ? 'Mis materias' : 'Mis clases'), h('span', null, '/'), h('b', null, c ? `${c.nombre}${c.curso ? ' · ' + c.curso : ''}` : 'Clase')); };
+    poner(); if (!clasesMenu) setTimeout(function esperar() { if (clasesMenu) poner(); else setTimeout(esperar, 300); }, 300);
+  }
+  const buscador = ruta === '/' || ruta === '' ? h('label', { class: 'sup-buscar' }, icono('buscar'),
+    h('input', { type: 'search', placeholder: esAlumno() ? 'Buscar materia…' : 'Buscar clase…', 'aria-label': 'Buscar clase', oninput: (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('[data-buscar]').forEach((c) => { c.style.display = !q || c.dataset.buscar.includes(q) ? '' : 'none'; });
+    } })) : null;
   return h('header', { class: 'top' },
+    migas, buscador,
     h('a', { class: 'marca', href: '#/' },
       h('img', { src: logoCrumb(), alt: '', class: claseLogo || null }),
       h('span', null, 'crumb', h('small', null, config.COLEGIO || 'Colegio San Nicolás'))),
