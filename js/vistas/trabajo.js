@@ -9,6 +9,7 @@ import { abrirDocumento } from '../colab.js';
 import { crearEditorDocumento, crearEditorPresentacion } from '../editor.js';
 import { crearPanelCrumb } from '../crumb-chat.js';
 import { crearEditorDocumentoV2 } from '../editor-doc2.js';
+import { crearEditorPresentacionV2 } from '../editor-slides2.js';
 import { indexarMaterial } from '../indexar.js';
 
 const RE_CANVA = /^https:\/\/([a-z0-9-]+\.)*canva\.(com|link)\//i;
@@ -55,33 +56,35 @@ export async function render(main, [trabajoId]) {
   });
   // Documentos: editor nuevo estilo Docs (con localStorage crumb_editor_viejo=1 se abre el anterior, por si hace falta)
   let viejo = false; try { viejo = localStorage.getItem('crumb_editor_viejo') === '1'; } catch { /* nada */ }
-  const docV2 = !esPresentacion && !viejo;
+  const docV2Solo = !esPresentacion && !viejo;
+  const slidesV2 = esPresentacion && !viejo;
+  const docV2 = docV2Solo || slidesV2;   // editores nuevos (dentro de un marco, con su propia barra)
   let tituloTimer;
-  editor = esPresentacion
-    ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente })
-    : docV2
-      ? crearEditorDocumentoV2({
-        ydoc: sesion.ydoc, editable: puedeEscribir, trabajoId: t.id, puedeImprimir: soyDocente,
-        permitePegar: soyDocente || !!t.tarea?.permite_pegar,
-        titulo, puedeRenombrar: libre && puedeEscribir, yo,
-        iniciales: ((estado.perfil.nombre || '?')[0] + (estado.perfil.apellido || ' ')[0]).toUpperCase(), miNombre: nombreDe(estado.perfil),
-        nombres: Object.fromEntries(personas.map((p) => [p.id, p.nombre])),
-        alTitulo: (nuevo) => {
-          nuevo = (nuevo || '').trim().slice(0, 160);
-          if (!libre || !nuevo || nuevo === t.titulo) return;
-          if (tituloEl.tagName === 'INPUT') tituloEl.value = nuevo;
-          clearTimeout(tituloTimer);
-          tituloTimer = setTimeout(async () => {
-            try {
-              ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo;
-              if (comoMaterial && soyDocente) await sb.from('crumb_materiales').update({ titulo: nuevo }).eq('id', comoMaterial.id);
-            } catch (e) { avisarError(e); }
-          }, 900);
-        },
-        alCompartir: soyMiembro || soyDocente ? () => compartir(t, personas, { libre, soyEditor, soyDocente }) : null,
-        alBloqueo: (tipo, caracteres) => registrar(tipo === 'copiar' ? 'copiar' : 'pegar', caracteres),
-      })
-      : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
+  const opcionesV2 = {
+    ydoc: sesion.ydoc, editable: puedeEscribir, trabajoId: t.id, puedeImprimir: soyDocente,
+    permitePegar: soyDocente || !!t.tarea?.permite_pegar,
+    titulo, puedeRenombrar: libre && puedeEscribir, yo,
+    iniciales: ((estado.perfil.nombre || '?')[0] + (estado.perfil.apellido || ' ')[0]).toUpperCase(), miNombre: nombreDe(estado.perfil),
+    nombres: Object.fromEntries(personas.map((p) => [p.id, p.nombre])),
+    alTitulo: (nuevo) => {
+      nuevo = (nuevo || '').trim().slice(0, 160);
+      if (!libre || !nuevo || nuevo === t.titulo) return;
+      if (tituloEl.tagName === 'INPUT') tituloEl.value = nuevo;
+      clearTimeout(tituloTimer);
+      tituloTimer = setTimeout(async () => {
+        try {
+          ok(await sb.from('crumb_trabajos').update({ titulo: nuevo }).eq('id', t.id)); t.titulo = nuevo;
+          if (comoMaterial && soyDocente) await sb.from('crumb_materiales').update({ titulo: nuevo }).eq('id', comoMaterial.id);
+        } catch (e) { avisarError(e); }
+      }, 900);
+    },
+    alCompartir: soyMiembro || soyDocente ? () => compartir(t, personas, { libre, soyEditor, soyDocente }) : null,
+    alBloqueo: (tipo, caracteres) => registrar(tipo === 'copiar' ? 'copiar' : 'pegar', caracteres),
+  };
+  editor = slidesV2 ? crearEditorPresentacionV2(opcionesV2)
+    : esPresentacion ? crearEditorPresentacion({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente })
+      : docV2Solo ? crearEditorDocumentoV2(opcionesV2)
+        : crearEditorDocumento({ ydoc: sesion.ydoc, editable: puedeEscribir, alumno: !soyDocente, trabajoId: t.id, puedeImprimir: soyDocente });
 
   let cuentaTimer;
   const contar = () => { clearTimeout(cuentaTimer); cuentaTimer = setTimeout(() => { palabras.textContent = `${editor.contarPalabras()} palabras`; }, 600); };
@@ -116,7 +119,7 @@ export async function render(main, [trabajoId]) {
       : h('span', { class: 'chip-bloqueo', title: 'En Crumb no se puede copiar ni pegar' }, icono('candado'), 'Sin copiar/pegar')) : null,
     esPresentacion || docV2 ? null : palabras,
     docV2 ? null : guardado,
-    esPresentacion ? h('button', { onclick: () => editor.presentar() }, icono('play'), 'Presentar') : null,
+    esPresentacion && !slidesV2 ? h('button', { onclick: () => editor.presentar() }, icono('play'), 'Presentar') : null,
     !docV2 && (soyMiembro || soyDocente) ? h('button', { class: 'pri', onclick: () => compartir(t, personas, { libre, soyEditor, soyDocente }) }, icono('compartir'), 'Compartir') : null,
     !libre && soyEditor && t.estado !== 'entregado' ? h('button', { class: 'verde', onclick: entregar }, icono('check'), 'Entregar') : null);
 

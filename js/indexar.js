@@ -131,6 +131,11 @@ export async function textoDeDocumento(trabajoId) {
     const d = new DOMParser().parseFromString(`<body>${(html || '').replace(/<\/(p|div|h[1-6]|li|tr|br|paragraph|heading|listitem)>/gi, '$&\n')}</body>`, 'text/html');
     return (d.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   };
+  // Presentaciones: el texto de cada diapositiva (y sus notas)
+  if (ydoc.getMap('slidesv2').get('json') || ydoc.getArray('diapos').length) {
+    const { textoDePresentacion } = await import('./editor-slides2.js');
+    return textoDePresentacion(ydoc);
+  }
   let datos = null;
   try { datos = JSON.parse(ydoc.getMap('docv2').get('json') || 'null'); } catch { /* nada */ }
   if (datos) {
