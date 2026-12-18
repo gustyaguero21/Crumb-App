@@ -8,10 +8,25 @@ export const configurado = Boolean(
   !cfg.SUPABASE_URL.includes('TU-PROYECTO') && !cfg.SUPABASE_KEY.includes('PEGAR')
 );
 
+// Cada vez que se guarda, edita o borra algo, se avisa a la app ("crumb:cambio") para que la
+// pantalla y el menú se pongan al día solos, sin recargar ni parpadear.
+// No cuentan las cosas que ya son en tiempo real o que se guardan solas mientras escribís.
+const SIN_AVISO = /\/rest\/v1\/(crumb_doc_cambios|crumb_chat|crumb_eventos|crumb_notificaciones|crumb_presencia)\b|\/rpc\/crumb_(compactar|iniciar_trabajo|puede_gestionar|docentes_activos|integrantes|validar_codigo)\b/;
+async function fetchConAviso(url, opciones = {}) {
+  const res = await fetch(url, opciones);
+  const metodo = (opciones.method || 'GET').toUpperCase();
+  const u = String(url);
+  if (metodo !== 'GET' && metodo !== 'HEAD' && res.ok && u.includes('/rest/v1/') && !SIN_AVISO.test(u)) {
+    setTimeout(() => window.dispatchEvent(new CustomEvent('crumb:cambio')), 0);
+  }
+  return res;
+}
+
 export const sb = configurado
   ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
       // Misma sesión que Planillas (mismo proyecto y mismo sitio): si entraste a una, entraste a la otra
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+      global: { fetch: fetchConAviso },
     })
   : null;
 

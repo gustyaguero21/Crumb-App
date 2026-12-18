@@ -43,6 +43,7 @@ function rutaActual() {
 
 // Menú lateral (PC): marca, accesos y la lista de clases
 let clasesMenu = null;
+let repintarMenu = () => {};
 let clasesMenuDe = null;
 let porCorregir = 0;
 async function cargarClasesMenu() {
@@ -68,9 +69,13 @@ function menuLateral() {
     vaciar(lista, (clasesMenu || []).map((c) => h('a', {
       href: `#/clase/${c.id}`, class: ruta.startsWith(`/clase/${c.id}`) ? 'act' : null,
     }, h('span', { class: 'lat-punto', style: { background: c.color || '#1D4ED8' } }), h('span', { class: 'lat-nombre' }, `${c.nombre}${c.curso ? ' ' + c.curso : ''}`))));
-    if (porCorregir) { insignia.textContent = porCorregir > 99 ? '99+' : String(porCorregir); insignia.classList.remove('oculto'); }
+    insignia.textContent = porCorregir > 99 ? '99+' : String(porCorregir || '');
+    insignia.classList.toggle('oculto', !porCorregir);
   };
-  if (clasesMenu) pintar(); else cargarClasesMenu().then(pintar);
+  // Se muestra enseguida la lista que ya había y se actualiza por detrás (cambios de nombre, clases borradas…)
+  if (clasesMenu) pintar();
+  cargarClasesMenu().then(() => { if (lista.isConnected) pintar(); });
+  repintarMenu = () => cargarClasesMenu().then(() => { if (lista.isConnected) pintar(); });
   const enlace = (href, ic, texto, activo, extra) => h('a', { href: '#' + href, class: 'lat-link' + (activo ? ' act' : '') }, icono(ic), texto, extra || null);
   const planillas = config.PLANILLAS_URL && !esAlumno()
     ? h('a', { class: 'lat-cruzado', href: config.PLANILLAS_URL, ...(matchMedia('(display-mode: standalone)').matches && matchMedia('(pointer: fine)').matches ? { target: '_blank', rel: 'noopener' } : {}) }, icono('planillas'), 'Ir a Planillas')
@@ -231,7 +236,7 @@ async function mostrarRuta() {
   const encontrada = RUTAS.find(([re]) => re.test(ruta));
   if (!encontrada) { location.hash = '#/'; return; }
   const params = ruta.match(encontrada[0]).slice(1);
-  if (ruta === '/' || ruta === '' || ruta === '/corregir' || estado.perfil.id !== clasesMenuDe) { clasesMenu = null; clasesMenuDe = estado.perfil.id; }
+  if (estado.perfil.id !== clasesMenuDe) { clasesMenu = null; clasesMenuDe = estado.perfil.id; }
   const main = h('main', { class: 'pagina' });
   const barra = barraSuperior();
   // En PC, menú lateral (salvo en el editor y el visor, que usan todo el ancho)
@@ -323,18 +328,18 @@ for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'
   window.addEventListener(ev, () => { ultimaActividad = Date.now(); }, { passive: true, capture: true });
 }
 let refrescando = false;
-async function refrescarSilencioso() {
+async function refrescarSilencioso(forzado = false) {
   const seg = Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 0;
-  if (!seg || refrescando || document.hidden || !estado.perfil?.activo) return;
-  if (Date.now() - ultimaActividad < seg * 1000) return;
+  if ((!seg && !forzado) || refrescando || document.hidden || !estado.perfil?.activo) return false;
+  if (!forzado && Date.now() - ultimaActividad < seg * 1000) return false;
   const ruta = rutaActual();
   // No se toca: el editor de trabajos, el muro y el chat (ya son en tiempo real) ni nada abierto o con foco
-  if (/^\/(trabajo|material)\//.test(ruta) || /^\/clase\/[\w-]+(\/(muro|crumb))?$/.test(ruta)) return;
+  if (/^\/(trabajo|material)\//.test(ruta) || (forzado ? /\/crumb$/ : /^\/clase\/[\w-]+(\/(muro|crumb))?$/).test(ruta)) return true;
   if (document.querySelector('.modal, .menu-lista, .presentando, .paleta:not(.oculto)')) return;
   const foco = document.activeElement;
   if (foco && foco !== document.body && foco.matches('input, textarea, select, [contenteditable="true"]')) return;
   const encontrada = RUTAS.find(([re]) => re.test(ruta));
-  const viejo = app.querySelector(':scope > main.pagina');
+  const viejo = app.querySelector('main.pagina');
   if (!encontrada || !viejo) return;
   // Si escribiste un filtro o elegiste algo en la pantalla, no se actualiza (se perdería lo que hiciste)
   const tocado = [...viejo.querySelectorAll('input, textarea, select')].some((el) => {
@@ -362,7 +367,7 @@ async function refrescarSilencioso() {
     let antes = '';
     for (let i = 0; i < 20 && antes !== nuevo.innerHTML; i++) { antes = nuevo.innerHTML; await new Promise((r) => setTimeout(r, 250)); }
     const cambio = nuevo.innerHTML !== viejo.innerHTML;
-    if (nuevo.querySelector('.spinner') || ultimaActividad !== inicio || rutaActual() !== ruta || !viejo.isConnected || !cambio) { descartar(); return; }
+    if (nuevo.querySelector('.spinner') || (!forzado && ultimaActividad !== inicio) || rutaActual() !== ruta || !viejo.isConnected || !cambio) { descartar(); return !cambio; }
     const y = window.scrollY;
     const anterior = limpieza;
     viejo.replaceWith(nuevo);
@@ -370,13 +375,31 @@ async function refrescarSilencioso() {
     limpieza = limpiezaNueva;
     try { anterior?.(); } catch (e) { console.warn(e); }
     window.scrollTo(0, y);
+    return true;
   } catch {
     descartar();
+    return false;
   } finally {
     refrescando = false;
   }
 }
-setInterval(refrescarSilencioso, 1000 * Math.max(3, Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 5));
+
+// Después de guardar, editar o borrar algo: el menú y la pantalla se ponen al día solos.
+// Si en ese momento hay una ventana abierta o estás escribiendo, espera a que termines (hasta 15 s).
+let cambioPendiente = null;
+window.addEventListener('crumb:cambio', () => {
+  repintarMenu();
+  clearTimeout(cambioPendiente?.t);
+  const hasta = Date.now() + 15000;
+  const intentar = async () => {
+    const listo = await refrescarSilencioso(true);
+    if (!listo && Date.now() < hasta) cambioPendiente = { t: setTimeout(intentar, 700) };
+  };
+  cambioPendiente = { t: setTimeout(intentar, 350) };
+});
+// Al volver para atrás a una página, también se actualiza el menú
+window.addEventListener('hashchange', () => setTimeout(repintarMenu, 50));
+setInterval(() => refrescarSilencioso(), 1000 * Math.max(3, Number(window.CRUMB_CONFIG?.REFRESCO_SEGUNDOS) || 5));
 
 // Logo festivo también en la pantalla de carga
 {

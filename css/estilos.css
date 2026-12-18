@@ -1239,42 +1239,42 @@ html.osc button.pri, html.osc a.btn.pri { background: linear-gradient(135deg, #2
 html:not(.osc) .card { box-shadow: var(--sombra-c); }
 
 /* ---------- Menú lateral azul (PC y cajón del celular) ---------- */
-.lateral { background: linear-gradient(180deg, #003794 0%, #00205a 100%) !important; border-right: 0 !important; color: #fff; overflow-x: hidden; }
-.lateral::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #2e9e3e, #4cc35a 50%, #2e9e3e); z-index: 2; }
-.lateral::after { content: ""; position: absolute; width: 340px; height: 340px; right: -170px; bottom: -120px; border-radius: 50%; background: radial-gradient(circle, rgba(46,158,62,.28), transparent 65%); pointer-events: none; }
-.lateral > * { position: relative; z-index: 1; }
-html.osc .lateral { background: linear-gradient(180deg, #0d1c40 0%, #070f24 100%) !important; }
-.lateral .lat-marca { color: #fff !important; gap: 12px; padding: 0 4px 18px 6px !important; }
+aside.lateral { background: linear-gradient(180deg, #003794 0%, #00205a 100%) !important; border-right: 0 !important; color: #fff; overflow-x: hidden; }
+aside.lateral::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #2e9e3e, #4cc35a 50%, #2e9e3e); z-index: 2; }
+aside.lateral::after { content: ""; position: absolute; width: 340px; height: 340px; right: -170px; bottom: -120px; border-radius: 50%; background: radial-gradient(circle, rgba(46,158,62,.28), transparent 65%); pointer-events: none; }
+aside.lateral > * { position: relative; z-index: 1; }
+html.osc aside.lateral { background: linear-gradient(180deg, #0d1c40 0%, #070f24 100%) !important; }
+aside.lateral .lat-marca { color: #fff !important; gap: 12px; padding: 0 4px 18px 6px !important; }
 .lat-escudo { width: 48px; height: 48px; border-radius: 14px; background: #fff; display: grid; place-items: center; flex: none; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5); overflow: hidden; }
 .lat-escudo img { width: 40px !important; height: 40px !important; object-fit: contain; border-radius: 8px; }
 .lat-marca-txt b { display: block; font-size: 1.15rem; font-weight: 800; letter-spacing: -.3px; color: #fff; line-height: 1.1; }
 .lat-marca-txt small { display: block; font-size: .74rem; color: rgba(255,255,255,.65); white-space: nowrap; }
-.lateral .lat-titulo { margin-top: 10px !important; padding: 6px 12px 8px !important; font-size: 11px !important; letter-spacing: .08em !important; color: rgba(255,255,255,.42) !important; }
-.lateral .lat-link { position: relative; color: rgba(255,255,255,.74) !important; background: transparent !important; }
-.lateral .lat-link .i, .lateral .lat-link svg { color: inherit; }
-.lateral .lat-link:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
-.lateral .lat-link.act { background: rgba(255,255,255,.13) !important; color: #fff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
-.lateral .lat-link.act::before { content: ""; position: absolute; left: -16px; top: 9px; bottom: 9px; width: 4px; border-radius: 0 4px 4px 0; background: #4cc35a; }
-.lateral .lat-link.act svg { color: #6fdc7c; }
-.lateral .lat-insignia { background: #f4b54a !important; color: #2a1a00 !important; }
-.lateral .lat-clases a { color: rgba(255,255,255,.85) !important; background: transparent !important; font-size: .9rem !important; }
-.lateral .lat-clases a:hover, .lateral .lat-clases a.act { background: rgba(255,255,255,.1) !important; color: #fff !important; }
-.lateral .lat-punto { box-shadow: 0 0 0 2px rgba(255,255,255,.22); }
-.lateral .lat-esp { flex: 1; min-height: 12px; }
-.lateral .lat-cruzado { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; border: 1px dashed rgba(255,255,255,.28); color: rgba(255,255,255,.85); font-weight: 600; font-size: .86rem; text-decoration: none; margin-bottom: 12px; }
-.lateral .lat-cruzado:hover { border-color: #4cc35a; color: #fff; background: rgba(76,195,90,.1); }
-.lateral .lat-yo { margin-top: 0 !important; background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.12); }
-.lateral .lat-yo b { color: #fff; } .lateral .lat-yo small { color: rgba(255,255,255,.6) !important; }
-.lateral .lat-ini { background: #2e9e3e !important; color: #fff !important; }
-.lateral button.tema, .lateral .lat-salir, .lateral button.campana { background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.16) !important; color: #fff !important; }
-.lateral .lat-salir { color: #ffb4b4 !important; }
-.lateral .lat-clases { overflow-y: auto; min-height: 0; }
+aside.lateral .lat-titulo { margin-top: 10px !important; padding: 6px 12px 8px !important; font-size: 11px !important; letter-spacing: .08em !important; color: rgba(255,255,255,.42) !important; }
+aside.lateral .lat-link { position: relative; color: rgba(255,255,255,.74) !important; background: transparent !important; }
+aside.lateral .lat-link .i, aside.lateral .lat-link svg { color: inherit; }
+aside.lateral .lat-link:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
+aside.lateral .lat-link.act { background: rgba(255,255,255,.13) !important; color: #fff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+aside.lateral .lat-link.act::before { content: ""; position: absolute; left: -16px; top: 9px; bottom: 9px; width: 4px; border-radius: 0 4px 4px 0; background: #4cc35a; }
+aside.lateral .lat-link.act svg { color: #6fdc7c; }
+aside.lateral .lat-insignia { background: #f4b54a !important; color: #2a1a00 !important; }
+aside.lateral .lat-clases a { color: rgba(255,255,255,.85) !important; background: transparent !important; font-size: .9rem !important; }
+aside.lateral .lat-clases a:hover, aside.lateral .lat-clases a.act { background: rgba(255,255,255,.1) !important; color: #fff !important; }
+aside.lateral .lat-punto { box-shadow: 0 0 0 2px rgba(255,255,255,.22); }
+aside.lateral .lat-esp { flex: 1; min-height: 12px; }
+aside.lateral .lat-cruzado { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; border: 1px dashed rgba(255,255,255,.28); color: rgba(255,255,255,.85); font-weight: 600; font-size: .86rem; text-decoration: none; margin-bottom: 12px; }
+aside.lateral .lat-cruzado:hover { border-color: #4cc35a; color: #fff; background: rgba(76,195,90,.1); }
+aside.lateral .lat-yo { margin-top: 0 !important; background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.12); }
+aside.lateral .lat-yo b { color: #fff; } aside.lateral .lat-yo small { color: rgba(255,255,255,.6) !important; }
+aside.lateral .lat-ini { background: #2e9e3e !important; color: #fff !important; }
+aside.lateral button.tema, aside.lateral .lat-salir, aside.lateral button.campana { background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.16) !important; color: #fff !important; }
+aside.lateral .lat-salir { color: #ffb4b4 !important; }
+aside.lateral .lat-clases { overflow-y: auto; min-height: 0; }
 .velo-menu { background: rgba(0,20,60,.45) !important; backdrop-filter: blur(2px); }
 
 /* ---------- Barra de arriba en PC: dónde estás, buscador y campanita ---------- */
 .sup-migas, .sup-buscar { display: none; }
 @media (min-width: 1024px) {
-  .lateral { position: fixed !important; top: 0; left: 0; bottom: 0; height: auto !important; z-index: 30; }
+  aside.lateral { position: fixed !important; top: 0; left: 0; bottom: 0; height: auto !important; z-index: 30; }
   .marco .marco-der { margin-left: 248px; }
   .lat-campana-movil { display: none; }
   .marco .top { display: flex !important; align-items: center; gap: 14px; padding: 22px 40px 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; position: static; }
@@ -1427,33 +1427,33 @@ html.osc .tabs a.act { color: #7aa2ff !important; border-bottom-color: #7aa2ff !
 }
 /* Menú lateral en PC: fijo, sin scroll propio (solo la lista de clases, si son muchas) */
 @media (min-width: 1024px) {
-  .lateral { overflow: hidden !important; overscroll-behavior: contain; }
-  .lateral .lat-clases { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
-  .lateral .lat-esp { flex: 1 0 8px; }
+  aside.lateral { overflow: hidden !important; overscroll-behavior: contain; }
+  aside.lateral .lat-clases { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
+  aside.lateral .lat-esp { flex: 1 0 8px; }
 }
 @media (min-width: 1024px) and (max-height: 760px) {
-  .lateral { padding-top: 16px !important; padding-bottom: 12px !important; }
-  .lateral .lat-marca { padding-bottom: 10px !important; }
-  .lateral .lat-link { padding-top: 8px !important; padding-bottom: 8px !important; }
-  .lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
-  .lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
+  aside.lateral { padding-top: 16px !important; padding-bottom: 12px !important; }
+  aside.lateral .lat-marca { padding-bottom: 10px !important; }
+  aside.lateral .lat-link { padding-top: 8px !important; padding-bottom: 8px !important; }
+  aside.lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
+  aside.lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
 }
 /* Celular: el menú ☰ tampoco scrollea (solo la lista de clases si no entra) */
 @media (max-width: 1023px) {
-  .lateral { overflow: hidden !important; overscroll-behavior: contain; touch-action: none; }
-  .lateral .lat-clases { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
-  .lateral .lat-esp { flex: 1 0 8px; }
+  aside.lateral { overflow: hidden !important; overscroll-behavior: contain; touch-action: none; }
+  aside.lateral .lat-clases { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  aside.lateral .lat-esp { flex: 1 0 8px; }
   .velo-menu { touch-action: none; }
 }
 @media (max-width: 1023px) and (max-height: 760px) {
-  .lateral .lat-marca { padding-bottom: 10px !important; }
-  .lateral .lat-link { padding-top: 8px !important; padding-bottom: 8px !important; }
-  .lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
-  .lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
+  aside.lateral .lat-marca { padding-bottom: 10px !important; }
+  aside.lateral .lat-link { padding-top: 8px !important; padding-bottom: 8px !important; }
+  aside.lateral .lat-clases a { padding-top: 6px !important; padding-bottom: 6px !important; }
+  aside.lateral .lat-cruzado { padding: 9px 12px; margin-bottom: 8px; }
 }
 /* El brillo verde de abajo del menú no debe agregar espacio para scrollear */
-.lateral { overflow: clip !important; }
-.lateral::after { bottom: 0 !important; height: 220px !important; border-radius: 50% 50% 0 0 !important; }
+aside.lateral { overflow: clip !important; }
+aside.lateral::after { bottom: 0 !important; height: 220px !important; border-radius: 50% 50% 0 0 !important; }
 .panel-notif-acc { display: inline-flex; gap: 12px; align-items: center; margin-left: auto; }
 .panel-notif-acc .link.peligro { color: #b42318; }
 html.osc .panel-notif-acc .link.peligro { color: #f87171; }
