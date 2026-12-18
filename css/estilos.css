@@ -1454,3 +1454,6 @@ html.osc .tabs a.act { color: #7aa2ff !important; border-bottom-color: #7aa2ff !
 /* El brillo verde de abajo del menú no debe agregar espacio para scrollear */
 .lateral { overflow: clip !important; }
 .lateral::after { bottom: 0 !important; height: 220px !important; border-radius: 50% 50% 0 0 !important; }
+.panel-notif-acc { display: inline-flex; gap: 12px; align-items: center; margin-left: auto; }
+.panel-notif-acc .link.peligro { color: #b42318; }
+html.osc .panel-notif-acc .link.peligro { color: #f87171; }

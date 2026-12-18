@@ -63,6 +63,16 @@ async function marcarTodas() {
   await sb.from('crumb_notificaciones').update({ leida: true }).eq('usuario_id', usuario).eq('leida', false);
 }
 
+async function borrarLeidas() {
+  const ids = lista.filter((n) => n.leida).map((n) => n.id);
+  if (!ids.length) return;
+  const antes = lista;
+  lista = lista.filter((n) => !n.leida);
+  actualizar();
+  const { error } = await sb.from('crumb_notificaciones').delete().eq('usuario_id', usuario).in('id', ids);
+  if (error) { lista = antes; actualizar(); console.warn('No se pudieron borrar los avisos', error.message); }
+}
+
 function abrir(n) {
   marcarLeida(n);
   for (const c of campanas) c.panel.classList.add('oculto');
@@ -92,7 +102,9 @@ function dibujarPanel(c) {
   vaciar(c.panel,
     h('div', { class: 'panel-notif-cabeza' },
       h('b', null, 'Avisos'),
-      noLeidas() ? h('button', { class: 'link', onclick: marcarTodas }, 'Marcar todo como leído') : null),
+      h('span', { class: 'panel-notif-acc' },
+        noLeidas() ? h('button', { class: 'link', onclick: marcarTodas }, 'Marcar todo como leído') : null,
+        lista.some((n) => n.leida) ? h('button', { class: 'link peligro', onclick: borrarLeidas }, 'Borrar leídos') : null)),
     lista.length ? h('div', { class: 'panel-notif-lista' }, lista.map((n) =>
       h('button', { type: 'button', class: 'notif-item' + (n.leida ? '' : ' nueva'), onclick: () => abrir(n) },
         h('span', { class: 'tipo-icono' }, icono(ICONOS[n.tipo] || 'campana')),
