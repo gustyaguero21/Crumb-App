@@ -1457,3 +1457,16 @@ aside.lateral::after { bottom: 0 !important; height: 220px !important; border-ra
 .panel-notif-acc { display: inline-flex; gap: 12px; align-items: center; margin-left: auto; }
 .panel-notif-acc .link.peligro { color: #b42318; }
 html.osc .panel-notif-acc .link.peligro { color: #f87171; }
+
+
+/* ===== LOGO NUEVO SIN FONDO (2026-12-18): el escudo de Crumb va solo, sin cuadrado ni círculo blanco atrás ===== */
+.lat-escudo { background: none !important; box-shadow: none !important; border-radius: 0 !important; overflow: visible !important; width: 46px; height: 50px; }
+.lat-escudo img { width: 46px !important; height: 50px !important; object-fit: contain; border-radius: 0 !important; clip-path: none !important; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .35)); }
+.ia-logo { background: none !important; border-radius: 0 !important; overflow: visible !important; }
+.ia-logo img { width: 36px; height: 38px; border-radius: 0 !important; }
+.top .marca img, .marco .top .marca img, .top .marca img.logo-festivo { background: none !important; border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; object-fit: contain !important; }
+.caja-ingreso .logo-tile, .heroe-ingreso .logo-tile, html.osc .caja-ingreso .logo-tile, html.osc .heroe-ingreso .logo-tile, .heroe-ingreso .logo-tile.festivo { background: none !important; box-shadow: none !important; border-radius: 0 !important; overflow: visible !important; }
+.caja-ingreso .logo-tile img, .heroe-ingreso .logo-tile img { height: 100% !important; width: 100% !important; object-fit: contain !important; filter: drop-shadow(0 8px 18px rgba(0, 20, 60, .25)); }
+.caja-ingreso .logos img, img.logo-festivo, .caja-ingreso .logos img.logo-festivo, .panel-crumb img.logo-festivo, .chat-crumb img.logo-festivo, .heroe-ingreso .logo-tile.festivo img { border-radius: 0 !important; clip-path: none !important; box-shadow: none !important; background: none !important; object-fit: contain !important; }
+.splash-logo.festivo img { object-fit: contain; }
+.panel-crumb .cabeza img { object-fit: contain; }

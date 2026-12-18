@@ -344,5 +344,5 @@ export function fiestaDeHoy(fecha = new Date()) {
 }
 export const FIESTA = fiestaDeHoy();
 /** Logo de Crumb del día: el normal o el festivo (gorrito, champán o banderas). */
-export const logoCrumb = (grande = false) => (FIESTA ? `assets/fiestas/logo-${FIESTA.tipo}.jpg` : grande ? 'assets/logo-crumb.png' : 'assets/logo-crumb-128.png');
+export const logoCrumb = (grande = false) => (FIESTA ? `assets/fiestas/logo-${FIESTA.tipo}.png` : grande ? 'assets/logo-crumb.png' : 'assets/logo-crumb-128.png');
 export const claseLogo = FIESTA ? 'logo-festivo' : '';
